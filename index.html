@@ -494,15 +494,15 @@ async function importImageFile(file, max = 1800) {
 const DEFAULT_PREFS = {
   finger: 'auto', sawPen: false, goHome: true, autoShapes: true,
   tools: {
-    pen: { c: '#1d2730', sizes: [3, 5, 9], si: 1, recent: ['#1d2730', '#8a2442', '#24527a', '#3f7a4f', '#c0612b'] },
-    nib: { c: '#8a2442', sizes: [6, 10, 16], si: 1, recent: ['#8a2442', '#1d2730', '#24527a', '#6b4ba0', '#3f7a4f'] },
-    marker: { c: '#24527a', sizes: [2, 3.5, 6], si: 1, recent: ['#24527a', '#1d2730', '#8a2442', '#c0612b', '#3f7a4f'] },
-    hl: { c: '#ffe46b', sizes: [16, 24, 34], si: 1, recent: ['#ffe46b', '#f9b4c6', '#b7e3c0', '#b9d3f5', '#d8c3f2'] },
+    pen: { o: 1, gm: 'none', g2: '#e36f8b', c: '#1d2730', sizes: [3, 5, 9], si: 1, recent: ['#1d2730', '#8a2442', '#24527a', '#3f7a4f', '#c0612b'] },
+    nib: { o: 1, gm: 'none', g2: '#e36f8b', c: '#8a2442', sizes: [6, 10, 16], si: 1, recent: ['#8a2442', '#1d2730', '#24527a', '#6b4ba0', '#3f7a4f'] },
+    marker: { o: 1, gm: 'none', g2: '#e36f8b', c: '#24527a', sizes: [2, 3.5, 6], si: 1, recent: ['#24527a', '#1d2730', '#8a2442', '#c0612b', '#3f7a4f'] },
+    hl: { o: 1, gm: 'none', g2: '#f9b4c6', c: '#ffe46b', sizes: [16, 24, 34], si: 1, recent: ['#ffe46b', '#f9b4c6', '#b7e3c0', '#b9d3f5', '#d8c3f2'] },
     eraser: { sizes: [10, 22, 40], si: 1, mode: 'precise' },
     tape: { c: '#d8875a', sizes: [26, 36, 50], si: 1, pat: 'gingham', recent: ['#d8875a', '#9cc5b3', '#e9b1b8', '#8e86b5', '#c9a04a'] },
     text: { c: '#1d2730', f: 'Caveat', s: 44, al: 'left' },
     fill: { c: '#f9c9d4', recent: ['#f9c9d4', '#fbe38a', '#c9e4cf', '#c6dbf4', '#e2d4f5'] },
-    brush: { c: '#6f9a6b', sizes: [14, 22, 34], si: 1, m: 'feuilles', recent: ['#6f9a6b', '#e36f8b', '#f2c14e', '#8e86b5', '#c0612b'] },
+    brush: { o: 1, gm: 'none', g2: '#e36f8b', c: '#6f9a6b', sizes: [14, 22, 34], si: 1, m: 'feuilles', recent: ['#6f9a6b', '#e36f8b', '#f2c14e', '#8e86b5', '#c0612b'] },
   },
   stickers: [], templates: [], compos: [], last: null, myColors: [], tours: {},
 };
@@ -731,7 +731,72 @@ function strokeShape(it) {
   if (!r) { r = buildStroke(it.p, it.k, it.w, it.z, it.xs); pathCache.set(it, r); }
   return r;
 }
-function drawStroke(ctx, it) {
+/* ---------- Opacité et dégradé des traits ----------
+   it.o = opacité (0,1 à 1 ; absent = 1), it.g = couleur d'arrivée du dégradé, ou 'rainbow' (arc-en-ciel).
+   Les anciens traits n'ont ni l'un ni l'autre : ils se dessinent exactement comme avant. */
+const hex2 = v => Math.round(v).toString(16).padStart(2, '0');
+function hsl2hex(hu, sa, li) { const f = n => { const k = (n + hu / 30) % 12, a = sa * Math.min(li, 1 - li); return 255 * (li - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }; return '#' + hex2(f(0)) + hex2(f(8)) + hex2(f(4)); }
+function gradColor(it, t) { // couleur à la position t (0 = début du trait, 1 = fin)
+  if (it.g === 'rainbow') return hsl2hex(t * 300, .8, it.t === 'h' ? .66 : .5);
+  const a = parseInt(it.c.slice(1), 16), b = parseInt(it.g.slice(1), 16), m = (x, y) => x + (y - x) * t;
+  return '#' + hex2(m(a >> 16, b >> 16)) + hex2(m((a >> 8) & 255, (b >> 8) & 255)) + hex2(m(a & 255, b & 255));
+}
+const isGrad = it => typeof it.g === 'string' && (it.g === 'rainbow' || /^#[0-9a-f]{6}$/i.test(it.g)) && /^#[0-9a-f]{6}$/i.test(it.c || '');
+const alphaOf = it => (typeof it.o === 'number' && it.o > 0 && it.o < 1) ? it.o : 1;
+// besoin d'un calque de travail ? (sinon les parties qui se chevauchent dans un même trait seraient plus foncées)
+const needFx = it => (isGrad(it) && it.t !== 'br') || (alphaOf(it) < 1 && (it.t === 'br' || (it.t === 's' && it.k !== 'marker')));
+let FX = null;
+function drawFx(ctx, it, draw) {
+  const m = ctx.getTransform(), b = bounds(it), pad = it.w + 3, xs = [], ys = [];
+  for (const [x, y] of [[b.x - pad, b.y - pad], [b.x2 + pad, b.y - pad], [b.x - pad, b.y2 + pad], [b.x2 + pad, b.y2 + pad]]) { xs.push(m.a * x + m.c * y + m.e); ys.push(m.b * x + m.d * y + m.f); }
+  const x0 = Math.max(0, Math.floor(Math.min(...xs))), y0 = Math.max(0, Math.floor(Math.min(...ys)));
+  const x1 = Math.min(ctx.canvas.width, Math.ceil(Math.max(...xs))), y1 = Math.min(ctx.canvas.height, Math.ceil(Math.max(...ys)));
+  if (x1 <= x0 || y1 <= y0) return;
+  const w = x1 - x0, hh = y1 - y0;
+  // calques de travail rangés par taille (puissances de 2) : on recopie seulement une petite zone, pas un grand calque
+  const bw = 1 << Math.max(5, Math.ceil(Math.log2(w))), bh = 1 << Math.max(5, Math.ceil(Math.log2(hh))), key = bw + 'x' + bh;
+  if (!FX) FX = new Map(); let cv = FX.get(key);
+  if (!cv) { cv = document.createElement('canvas'); cv.width = bw; cv.height = bh; FX.set(key, cv); }
+  const g = cv.getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, w, hh);
+  g.setTransform(m.a, m.b, m.c, m.d, m.e - x0, m.f - y0);
+  draw(g, it, true); // le trait seul, opaque
+  if (isGrad(it) && it.t !== 'br') { // on repeint le trait avec les couleurs du dégradé, sans déborder de sa forme
+    g.globalCompositeOperation = 'source-atop'; g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = it.w * 1.7 + 3;
+    const p = it.p, n = p.length / 3; let L = 0; for (let i = 1; i < n; i++) L += Math.hypot(p[i * 3] - p[i * 3 - 3], p[i * 3 + 1] - p[i * 3 - 2]);
+    if (L > 0) {
+      // le trait est découpé en quelques tronçons ; chacun reçoit un dégradé linéaire de sa couleur de début à sa couleur de fin
+      const sc = Math.hypot(m.a, m.b) || 1, Lc = Math.max(L / 24, 40 / sc);
+      const cum = [0]; for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(p[i * 3] - p[i * 3 - 3], p[i * 3 + 1] - p[i * 3 - 2]);
+      const at = d => { // point à la distance d le long du trait
+        let i = 1; while (i < n - 1 && cum[i] < d) i++;
+        const s0 = cum[i - 1], s1 = cum[i], f = s1 > s0 ? (d - s0) / (s1 - s0) : 0;
+        return [p[i * 3 - 3] + (p[i * 3] - p[i * 3 - 3]) * f, p[i * 3 - 2] + (p[i * 3 + 1] - p[i * 3 - 2]) * f, i];
+      };
+      g.lineCap = 'butt';
+      const nc = Math.max(1, Math.round(L / Lc));
+      for (let c = 0; c < nc; c++) {
+        const d0 = L * c / nc, d1 = L * (c + 1) / nc, ov = Math.min(L / nc * .5, 2 / sc);
+        const [x0, y0, i0] = at(Math.max(0, d0 - ov)), [x1, y1, i1] = at(d1);
+        const gr = g.createLinearGradient(x0, y0, x1, y1);
+        for (const f of [0, .5, 1]) gr.addColorStop(f, gradColor(it, Math.min(1, (d0 + (d1 - d0) * f) / L)));
+        g.strokeStyle = gr; g.beginPath(); g.moveTo(x0, y0);
+        for (let i = i0; i < i1; i++) g.lineTo(p[i * 3], p[i * 3 + 1]);
+        g.lineTo(x1, y1); if (x1 === x0 && y1 === y0) g.lineTo(x1 + .01, y1); g.stroke();
+      }
+      // les deux bouts arrondis du trait
+      g.lineCap = 'round';
+      for (const [x, y, t] of [[p[0], p[1], 0], [p[(n - 1) * 3], p[(n - 1) * 3 + 1], 1]]) { g.strokeStyle = gradColor(it, t); g.beginPath(); g.moveTo(x, y); g.lineTo(x + .01, y); g.stroke(); }
+    }
+    g.globalCompositeOperation = 'source-over';
+  }
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha *= alphaOf(it);
+  ctx.drawImage(cv, 0, 0, w, hh, x0, y0, w, hh); ctx.restore();
+  if (bw * bh > 4e6) { FX.delete(key); cv.width = cv.height = 0; } // un très grand calque n'est pas gardé en mémoire
+}
+function drawStroke(ctx, it, raw) {
+  if (!raw && needFx(it)) return drawFx(ctx, it, drawStroke);
+  const al = raw ? 1 : alphaOf(it);
   if (it.t === 's' && it.k !== 'marker') {
     const sh = strokeShape(it);
     ctx.save(); ctx.fillStyle = ctx.strokeStyle = it.c; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -741,9 +806,9 @@ function drawStroke(ctx, it) {
   }
   const pth = strokePath(it);
   if (it.t === 'h') {
-    ctx.save(); ctx.globalAlpha = .4; ctx.strokeStyle = it.c; ctx.lineWidth = it.w; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.save(); ctx.globalAlpha *= .4 * al; ctx.strokeStyle = it.c; ctx.lineWidth = it.w; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.stroke(pth); ctx.restore();
-  } else { ctx.strokeStyle = it.c; ctx.lineWidth = it.w; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke(pth); }
+  } else { ctx.save(); ctx.globalAlpha *= al; ctx.strokeStyle = it.c; ctx.lineWidth = it.w; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke(pth); ctx.restore(); }
 }
 
 /* ---------- Masking tape ---------- */
@@ -896,16 +961,24 @@ function brushMotif(ctx, m, s, c, i) {
   else if (m === 'couture') { ctx.lineWidth = s * .14; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-s * .28, 0); ctx.lineTo(s * .28, 0); ctx.stroke(); }
   else if (m === 'points') { ctx.beginPath(); ctx.arc(0, 0, s * .22, 0, 7); ctx.fill(); }
 }
-function drawBrush(ctx, it) {
+function drawBrush(ctx, it, raw) {
+  if (!raw && needFx(it)) return drawFx(ctx, it, drawBrush);
   const p = it.p, n = p.length / 3, s = it.w, sp = s * (BR_SP[it.m] || 1); if (!n) return;
+  const gr = isGrad(it); let L = 0, at = 0; // frise en dégradé : chaque motif prend la couleur de sa place sur le trait
+  if (gr) for (let i = 1; i < n; i++) L += Math.hypot(p[i * 3] - p[i * 3 - 3], p[i * 3 + 1] - p[i * 3 - 2]);
+  const col = () => gr && L > 0 ? gradColor(it, Math.min(1, at / L)) : it.c;
   ctx.save();
-  if (it.m === 'feuilles' || it.m === 'fanions') { ctx.strokeStyle = it.m === 'fanions' ? lighten(it.c, .2) : it.c; ctx.lineWidth = s * (it.m === 'fanions' ? .05 : .07); ctx.lineCap = 'round'; ctx.stroke(polyPath(p)); }
-  let acc = sp / 2, k = 0;
+  if (it.m === 'feuilles' || it.m === 'fanions') {
+    ctx.lineWidth = s * (it.m === 'fanions' ? .05 : .07); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    if (!gr || L <= 0) { ctx.strokeStyle = it.m === 'fanions' ? lighten(it.c, .2) : it.c; ctx.stroke(polyPath(p)); }
+    else { let d = 0; for (let i = 1; i < n; i++) { const dl = Math.hypot(p[i * 3] - p[i * 3 - 3], p[i * 3 + 1] - p[i * 3 - 2]); const c = gradColor(it, Math.min(1, (d + dl / 2) / L)); ctx.strokeStyle = it.m === 'fanions' ? lighten(c, .2) : c; ctx.beginPath(); ctx.moveTo(p[i * 3 - 3], p[i * 3 - 2]); ctx.lineTo(p[i * 3], p[i * 3 + 1]); ctx.stroke(); d += dl; } }
+  }
+  let acc = sp / 2, k = 0, done = 0;
   for (let i = 1; i < n; i++) {
-    const ax = p[i * 3 - 3], ay = p[i * 3 - 2], bx = p[i * 3], by = p[i * 3 + 1], L = Math.hypot(bx - ax, by - ay); if (!L) continue;
+    const ax = p[i * 3 - 3], ay = p[i * 3 - 2], bx = p[i * 3], by = p[i * 3 + 1], Lg = Math.hypot(bx - ax, by - ay); if (!Lg) continue;
     const ang = Math.atan2(by - ay, bx - ax);
-    while (acc <= L) { const t = acc / L; ctx.save(); ctx.translate(ax + (bx - ax) * t, ay + (by - ay) * t); ctx.rotate(ang); brushMotif(ctx, it.m, s, it.c, k++); ctx.restore(); acc += sp; }
-    acc -= L;
+    while (acc <= Lg) { const t = acc / Lg; ctx.save(); ctx.translate(ax + (bx - ax) * t, ay + (by - ay) * t); ctx.rotate(ang); at = done + acc; brushMotif(ctx, it.m, s, col(), k++); ctx.restore(); acc += sp; }
+    acc -= Lg; done += Lg;
   }
   if (n === 1) { ctx.translate(p[0], p[1]); brushMotif(ctx, it.m, s, it.c, 0); }
   ctx.restore();
@@ -1659,7 +1732,7 @@ function buildToolbar() {
   const tools = h('div', { class: 'grp' });
   for (const t of TOOLDEF) {
     const b = h('button', { class: 'tool', 'data-tool': t.id, 'aria-label': t.n, title: t.n, 'aria-pressed': S.tool === t.id, html: icon(t.id === 'tape' ? 'tape' : t.id) });
-    if (t.ink) b.append(h('span', { class: 'dot', style: { background: P.tools[t.id].c } }));
+    if (t.ink) { const q = P.tools[t.id], fx = inkFx(q); b.append(h('span', { class: 'dot', style: { background: fx.g === 'rainbow' ? 'linear-gradient(90deg,#e33,#eb3,#3b5,#38e,#a3d)' : fx.g ? `linear-gradient(90deg,${q.c},${fx.g})` : q.c, opacity: Math.max(.35, fx.o) } })); }
     b.onclick = e => { if (S.tool === t.id) toolOptions(e.currentTarget); else { setTool(t.id); } };
     tools.append(b);
   }
@@ -1783,6 +1856,7 @@ function sizeSlider(t, after) {
   return h('div', null, h('div', { class: 'lbl' }, 'Épaisseur'), h('div', { class: 'sl', style: { gridTemplateColumns: '1fr 44px' } }, r, out));
 }
 function toolOptions(anchor) {
+  if (!anchor || !anchor.isConnected) anchor = $(`#tbar [data-tool="${S.tool}"]`) || anchor; // la barre a été reconstruite : on se raccroche au bouton de l'outil
   const t = S.tool, ts = tset(), parts = [];
   if (t === 'eraser') {
     const seg = h('div', { class: 'seg' },
@@ -1820,9 +1894,40 @@ function toolOptions(anchor) {
       parts.push(h('div', null, h('div', { class: 'lbl' }, 'Motif'), pg));
     }
     if (ts.sizes) parts.push(sizeSlider(t, () => buildToolbarSoft()));
+    if (['pen', 'nib', 'marker', 'hl', 'brush'].includes(t)) parts.push(...inkFxOptions(t, anchor));
     if (t === 'pen' || t === 'nib' || t === 'marker' || t === 'brush') parts.push(h('p', { class: 'note' }, 'Formes parfaites : trace un cercle, un rectangle ou un trait, puis garde la pointe appuyée une demi-seconde. Le trait se redresse tout seul.'));
   }
   openPop(anchor, [h('div', { class: 'lbl', style: { fontSize: '13px', color: 'var(--ink)' } }, TOOLDEF.find(x => x.id === t).n), ...parts]);
+}
+// Opacité + dégradé, avec un aperçu du trait
+function inkFxOptions(t, anchor) {
+  const ts = P.tools[t]; if (typeof ts.o !== 'number') ts.o = 1; if (!ts.gm) ts.gm = 'none'; if (!ts.g2) ts.g2 = '#e36f8b';
+  const prev = document.createElement('canvas'); prev.width = 520; prev.height = 92; prev.style.cssText = 'width:100%;max-width:260px;height:46px;display:block;border-radius:10px;background:repeating-conic-gradient(#f1ede6 0 25%,#fff 0 50%) 0 0/14px 14px';
+  const paint = () => {
+    const g = prev.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, prev.width, prev.height); g.setTransform(2, 0, 0, 2, 0, 0);
+    const p = []; for (let i = 0; i <= 60; i++) { const x = 16 + i * 3.8, y = 23 + Math.sin(i / 60 * Math.PI * 2.2) * 9; p.push(x, y, .35 + .35 * Math.sin(i / 60 * Math.PI)); }
+    const fx = inkFx(ts), w = t === 'hl' ? 14 : t === 'brush' ? 12 : Math.min(ts.sizes[ts.si], 9);
+    const it = t === 'hl' ? { t: 'h', c: ts.c, w, p } : t === 'brush' ? { t: 'br', m: ts.m, c: ts.c, w, p } : { t: 's', k: t, c: ts.c, w, p };
+    if (fx.o < 1) it.o = fx.o; if (fx.g) it.g = fx.g;
+    t === 'brush' ? drawBrush(g, it) : drawStroke(g, it);
+  };
+  const out = h('output', null, Math.round(ts.o * 100) + ' %');
+  const r = h('input', { type: 'range', min: 10, max: 100, step: 5, value: Math.round(ts.o * 100), id: 'op-' + t, 'aria-label': 'Opacité' });
+  r.oninput = () => { ts.o = +r.value / 100; out.textContent = r.value + ' %'; paint(); };
+  r.onchange = () => { savePrefs(); buildToolbar(); };
+  const keep = f => { const st = popEl ? popEl.scrollTop : 0; f(); if (popEl) popEl.scrollTop = st; }; // on reste au même endroit du menu
+  const set = gm => keep(() => { ts.gm = gm; savePrefs(); buildToolbar(); toolOptions(anchor); });
+  const seg = h('div', { class: 'seg' },
+    h('button', { 'aria-pressed': ts.gm === 'none', onclick: () => set('none') }, 'Aucun'),
+    h('button', { 'aria-pressed': ts.gm === 'two', onclick: () => set('two') }, '2 couleurs'),
+    h('button', { 'aria-pressed': ts.gm === 'rainbow', onclick: () => set('rainbow') }, 'Arc-en-ciel'));
+  const res = [h('div', null, h('div', { class: 'lbl' }, 'Aperçu'), prev),
+    h('div', null, h('div', { class: 'lbl' }, 'Opacité'), h('div', { class: 'sl', style: { gridTemplateColumns: '1fr 52px' } }, r, out)),
+    h('div', null, h('div', { class: 'lbl' }, 'Dégradé'), seg)];
+  if (ts.gm === 'two') res.push(h('div', null, h('div', { class: 'lbl' }, 'Le trait commence avec la couleur choisie au-dessus et finit avec celle-ci'),
+    colorGrid(ts.g2, t === 'hl' ? HL_PALETTE : PALETTE, c => keep(() => { ts.g2 = c; savePrefs(); buildToolbar(); toolOptions(anchor); }))));
+  if (ts.gm === 'rainbow') res.push(h('p', { class: 'note' }, 'Chaque trait passe par toutes les couleurs de l’arc-en-ciel, du début à la fin.'));
+  paint(); return res;
 }
 function buildToolbarSoft() { /* les tailles changent sans reconstruire la barre (le curseur reste actif) */ }
 
@@ -1898,7 +2003,7 @@ function startTool(e, x, y, byTouch) {
   if (t === 'fill') { G = { mode: 'fillTap', pid, byTouch, x, y }; return; }
   if (t === 'pen' || t === 'nib' || t === 'marker' || t === 'hl' || t === 'brush') {
     const ts = tset(t);
-    G = { mode: 'draw', pid, byTouch, kind: t, c: ts.c, w: ts.sizes[ts.si], pts: [], edge: null, snap: null };
+    G = { mode: 'draw', pid, byTouch, kind: t, c: ts.c, w: ts.sizes[ts.si], pts: [], edge: null, snap: null, ...inkFx(ts) };
     if (S.ruler) {
       const [u, v] = rulerLocal(x, y);
       if (Math.abs(u) <= RL + 30 && Math.abs(v) < RH + 30) G.edge = v >= 0 ? 1 : -1;
@@ -2098,11 +2203,16 @@ function drawLive() {
   }
 }
 function strokeItem(g) {
-  if (g.kind === 'hl') return { t: 'h', c: g.c, w: g.w, p: g.pts };
-  if (g.kind === 'brush') return { t: 'br', m: P.tools.brush.m, c: g.c, w: g.w, p: g.pts };
-  const it = { t: 's', k: g.kind, c: g.c, w: g.w, p: g.pts, z: Math.round(ED.s * 100) / 100 };
-  if (g.snap) it.xs = g.snap.kind === 'ellipse' ? 2 : 1;
+  const it = g.kind === 'hl' ? { t: 'h', c: g.c, w: g.w, p: g.pts } : g.kind === 'brush' ? { t: 'br', m: P.tools.brush.m, c: g.c, w: g.w, p: g.pts } : { t: 's', k: g.kind, c: g.c, w: g.w, p: g.pts, z: Math.round(ED.s * 100) / 100 };
+  if (it.t === 's' && g.snap) it.xs = g.snap.kind === 'ellipse' ? 2 : 1;
+  if (g.o < 1) it.o = g.o; // opacité et dégradé choisis dans les réglages du stylo
+  if (g.g) it.g = g.g;
   return it;
+}
+// réglages d'opacité et de dégradé de l'outil, au moment où le trait commence
+function inkFx(ts) {
+  const o = typeof ts.o === 'number' ? clamp(ts.o, .1, 1) : 1;
+  return { o: o > .985 ? 1 : Math.round(o * 100) / 100, g: ts.gm === 'rainbow' ? 'rainbow' : ts.gm === 'two' && /^#[0-9a-f]{6}$/i.test(ts.g2 || '') ? ts.g2 : null };
 }
 function finishDraw(g, pg, x, y, pr) {
   if (!g.snap && !g.edge && g.pts.length) { const n = g.pts.length; if (dist(g.pts[n - 3], g.pts[n - 2], x, y) > Math.min(.7, .5 / ED.s)) g.pts.push(x, y, pr); }
@@ -2400,7 +2510,7 @@ function computeFill(items, pageH, x, y, color, reg) {
   for (const it of items) {
     if (it.t !== 's') continue; // murs un peu épaissis pour fermer les petits jours entre deux traits
     const b = bounds(it); if (b.x2 < R.x - 6 || b.x > R.x + R.w + 6 || b.y2 < R.y - 6 || b.y > R.y + R.h + 6) continue;
-    drawStroke(g, { ...it, c: '#000', w: it.w + (it.k === 'marker' ? 5 : 4) / k });
+    drawStroke(g, { ...it, c: '#000', w: it.w + (it.k === 'marker' ? 5 : 4) / k }, true);
   }
   const d = g.getImageData(0, 0, W, Hh).data, N = W * Hh, wall = new Uint8Array(N);
   for (let i = 0; i < N; i++) wall[i] = d[i * 4 + 3] > 20 ? 1 : 0;
@@ -3680,7 +3790,7 @@ const PAGE_TOURS = {
     { el: () => $('#tbar .grp'), shape: 'rect', pad: 4, title: 'Les outils', text: 'Stylo, plume calligraphie, feutre fin, surligneur, pinceau décoratif, pot de peinture, gomme, lasso, texte et masking tape. Touche un outil déjà choisi pour ses réglages.' },
     tool('nib', 'La plume calligraphie', 'Fine en montant, épaisse en descendant. Le stylo, lui, s’épaissit quand on appuie.'), 
     { ...tool('nib', 'Essaie la plume', 'Écris un titre dans un coin libre de la page.'), try: 'écris un mot avec la plume.' },
-    { el: '#tColors', shape: 'rect', title: 'Couleurs et épaisseurs', text: 'Tes 5 dernières couleurs, puis la palette (avec les couleurs des images de la page et « + » pour créer la tienne). À droite, les 3 épaisseurs.' },
+    { el: '#tColors', shape: 'rect', title: 'Couleurs et épaisseurs', text: 'Tes 5 dernières couleurs, puis la palette (avec les couleurs des images de la page et « + » pour créer la tienne). À droite, les 3 épaisseurs. Touche deux fois l’outil choisi pour régler aussi l’opacité et le dégradé (2 couleurs ou arc-en-ciel).' },
     { el: pageRect(80, 780, 930, 1100), shape: 'rect', title: 'Les formes parfaites', text: 'Dessine un cercle, un rectangle ou un trait, puis garde la pointe appuyée une demi-seconde : la forme se redresse.', try: 'dessine un cercle et garde la pointe appuyée à la fin.', before: () => setTool('pen') },
     { el: '#tRuler', title: 'Règle et grille magnétique', text: 'La règle se déplace avec un doigt et tourne avec deux : le stylo posé contre son bord trace droit. L’aimant à côté aligne les formes sur une grille de 5 mm.' },
     tool('eraser', 'La gomme', 'Trois modes dans ses réglages : précise, traits entiers, et « jusqu’au croisement » pour nettoyer les coins d’un tableau.'),
