@@ -261,6 +261,36 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   .shelf{grid-template-columns:repeat(2,1fr);gap:26px 18px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* Lecture sur le téléphone */
+#btnPhone .lab{white-space:nowrap}
+@media (max-width:760px){#btnPhone .lab{display:none}}
+#reader{position:fixed;inset:0;z-index:9;background:var(--bg);display:flex;flex-direction:column}
+.rd-bar{display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) 10px max(12px,env(safe-area-inset-left,0px));background:var(--surface);border-bottom:1px solid var(--line);flex:none}
+.rd-bar .tt{flex:1;min-width:0}
+.rd-bar .tt b{display:block;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rd-bar .tt span{display:block;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rd-scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.rd-in{max-width:860px;margin:0 auto;padding:18px max(14px,env(safe-area-inset-right,0px)) calc(60px + env(safe-area-inset-bottom,0px)) max(14px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:16px}
+.rd-shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:24px 16px}
+.rd-book{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer}
+.rd-lbl{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);font-weight:700}
+.rd-pg{position:relative;width:100%;border-radius:3px;overflow:hidden;box-shadow:0 8px 20px -10px var(--shadow),0 1px 3px rgba(0,0,0,.14);cursor:zoom-in}
+.rd-pg img{position:absolute;inset:0;width:100%;height:100%;display:block}
+.rd-pg .lk{position:absolute;background:transparent;border:0;padding:0;cursor:pointer;z-index:2}
+.rd-num{font-size:12px;color:var(--muted);text-align:center;margin-top:-8px}
+.rd-empty{text-align:center;color:var(--muted);padding:40px 10px}
+#rzoom{position:fixed;inset:0;z-index:10;background:var(--desk);display:flex;flex-direction:column}
+#rzoom .st{flex:1;position:relative;overflow:hidden;touch-action:none}
+#rzoom .sh{position:absolute;left:0;top:0;transform-origin:0 0;box-shadow:0 10px 30px -10px rgba(0,0,0,.35)}
+#rzoom .sh canvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+#rzoom .sh canvas.dt{width:auto;height:auto}
+.rd-nav{flex:none;display:flex;align-items:center;justify-content:center;gap:18px;padding:8px 12px calc(10px + env(safe-area-inset-bottom,0px));background:var(--surface);border-top:1px solid var(--line)}
+.rd-nav span{min-width:96px;text-align:center;font-weight:600}
+.rd-ico{flex:none;width:64px;height:64px;border-radius:14px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center}
+.rd-ico svg{width:30px;height:30px}
+.ph-step{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.ph-step h3{margin:0;font-size:16px}
+.ph-step ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:14px;line-height:1.4}
 </style>
 
 
@@ -271,10 +301,12 @@ input[type=range]{width:100%;accent-color:var(--accent)}
     <div class="home-top">
       <h1 class="brand">Feuillet<small>Mes carnets</small></h1>
       <button class="btn icon" id="btnSettings" aria-label="Réglages"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+      <button class="btn" id="btnPhone" aria-label="Envoyer vers mon téléphone"><svg class="i" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/></svg><span class="lab">Envoyer vers mon téléphone</span></button>
       <button class="btn" id="btnPdf"><svg class="i" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14l3 3 3-3"/></svg>Importer</button>
       <button class="btn primary" id="btnNew"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Nouveau carnet</button>
     </div>
     <div id="resumeWrap"></div>
+    <div id="phoneWrap"></div>
     <div class="filters">
       <div class="chips" role="group" aria-label="Filtrer">
         <button class="chip" data-f="all" aria-pressed="true">Tous les carnets</button>
@@ -384,6 +416,7 @@ const IC = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   front: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/>',
   arrowL: '<path d="M19 12H5M11 18l-6-6 6-6"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/>',
   back: '<rect x="4" y="4" width="12" height="12" rx="2"/><path d="M20 8v10a2 2 0 0 1-2 2H8"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
   palette: '<path d="M12 3a9 9 0 0 0 0 18c1.2 0 2-.8 2-2 0-.6-.3-1-.6-1.4-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A4.7 4.7 0 0 0 22 9.6C22 5.9 17.5 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/>',
@@ -413,10 +446,10 @@ function busy(msg) {
 /* ---------- Stockage (IndexedDB, avec repli en mémoire) ---------- */
 const DB = {
   db: null, ok: false, mem: { notebooks: new Map(), pages: new Map(), assets: new Map(), meta: new Map() },
-  async open() {
+  async open(name = 'feuillet') {
     try {
       this.db = await new Promise((res, rej) => {
-        const rq = indexedDB.open('feuillet', 1);
+        const rq = indexedDB.open(name, 1);
         rq.onupgradeneeded = () => {
           const d = rq.result;
           d.createObjectStore('notebooks', { keyPath: 'id' });
@@ -440,6 +473,7 @@ const DB = {
   async put(store, obj) { if (!this.ok) { this.mem[store].set(obj.id, obj); return; } return this._req(store, 'readwrite', s => s.put(obj)); },
   async get(store, id) { if (!this.ok) return this.mem[store].get(id); return this._req(store, 'readonly', s => s.get(id)); },
   async del(store, id) { if (!this.ok) { this.mem[store].delete(id); return; } return this._req(store, 'readwrite', s => s.delete(id)); },
+  async clear(store) { if (!this.ok) { this.mem[store].clear(); return; } return this._req(store, 'readwrite', s => s.clear()); },
   async all(store) { if (!this.ok) return [...this.mem[store].values()]; return this._req(store, 'readonly', s => s.getAll()); },
   async byNb(nb) {
     if (!this.ok) return [...this.mem.pages.values()].filter(p => p.nb === nb);
@@ -447,6 +481,8 @@ const DB = {
   },
 };
 
+// Copie des carnets de la tablette, pour les regarder sur le téléphone : rangée à part, elle ne touche jamais aux vrais carnets
+const RDB = Object.assign(Object.create(DB), { db: null, ok: false, mem: { notebooks: new Map(), pages: new Map(), assets: new Map(), meta: new Map() } });
 /* ---------- Images enregistrées (assets) ---------- */
 const imgCache = new Map(); // id -> {img, ready, w, h}
 let onAssetReady = null;
@@ -458,7 +494,7 @@ function getImg(id) {
   imgCache.set(id, e);
   e.p = (async () => {
     try {
-      const rec = await DB.get('assets', id);
+      const rec = (await DB.get('assets', id)) || (await RDB.get('assets', id).catch(() => null));
       if (!rec) return;
       const url = URL.createObjectURL(rec.blob);
       await new Promise((res, rej) => { e.img.onload = res; e.img.onerror = rej; e.img.src = url; });
@@ -1431,8 +1467,8 @@ const fold = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u030
 let qT = 0, qPages = null;
 async function runSearch() {
   const q = fold($('#q').value.trim()), box = $('#results'), shelf = $('#shelf');
-  if (!q) { box.hidden = true; box.innerHTML = ''; shelf.hidden = false; $('#resumeWrap').hidden = false; qPages = null; return; }
-  shelf.hidden = true; $('#resumeWrap').hidden = true; box.hidden = false;
+  if (!q) { box.hidden = true; box.innerHTML = ''; shelf.hidden = false; $('#resumeWrap').hidden = false; $('#phoneWrap').hidden = false; qPages = null; return; }
+  shelf.hidden = true; $('#resumeWrap').hidden = true; $('#phoneWrap').hidden = true; box.hidden = false;
   if (!qPages) qPages = await DB.all('pages');
   const byId = new Map(S.notebooks.map(n => [n.id, n])), hits = [];
   for (const nb of S.notebooks) if (fold(nb.title).includes(q)) hits.push({ nb, i: null, txt: 'Titre du carnet' + (nb.parent && byId.get(nb.parent) ? ' · dans « ' + byId.get(nb.parent).title + ' »' : '') });
@@ -1466,7 +1502,7 @@ async function renderHome() {
       S.filter === 'fav' ? 'Ouvre le menu d’un carnet et choisis « Ajouter aux favoris ».' : 'Touche « Nouveau carnet » pour choisir une couverture et un papier.'));
   }
   for (const nb of list) shelf.append(bookCard(nb, renderHome));
-  renderResume();
+  renderResume(); renderPhoneCard();
 }
 async function renderResume() {
   const w = $('#resumeWrap'); w.innerHTML = '';
@@ -3017,6 +3053,9 @@ function settingsDialog() {
         h('div', { class: 'row', style: { marginTop: '10px' } },
           h('button', { class: 'btn', onclick: backupAll }, h('span', { html: icon('share') }), 'Sauvegarder tout'),
           h('button', { class: 'btn', onclick: restoreAll }, h('span', { html: icon('file') }), 'Restaurer une sauvegarde'))),
+      h('div', null, h('div', { class: 'lbl' }, 'Voir sur le téléphone'),
+        h('p', { class: 'note' }, 'Envoie une copie de tes carnets à ton téléphone pour les regarder partout (mensurations, listes…). La copie se regarde seulement.'),
+        h('button', { class: 'btn', style: { marginTop: '10px' }, onclick: () => { closeAllModals(); phoneDialog(); } }, h('span', { html: icon('phone') }), 'Envoyer vers mon téléphone')),
       h('div', null, h('div', { class: 'lbl' }, 'Carnet tuto'),
         h('p', { class: 'note' }, 'Le carnet « Ce que Feuillet sait faire » explique chaque outil avec un guide. Si tu l’as supprimé ou modifié, remets-le tout neuf sur l’accueil.'),
         h('button', { class: 'btn primary', style: { marginTop: '10px' }, onclick: async () => {
@@ -3056,6 +3095,7 @@ async function backupAll() {
 }
 async function restoreAll() {
   const [f] = await pickFile('#fileAny', '.json,application/json'); if (!f) return;
+  try { if ((await f.slice(0, 20).text()).startsWith(RD_MAGIC.slice(0, 16))) return toast('Ce fichier est la copie pour le téléphone : elle s’ouvre avec le bouton « Envoyer vers mon téléphone », puis « Ouvrir la copie de la tablette ».', 6000); } catch (e) { }
   let d;
   try { d = JSON.parse(await f.text()); } catch (e) { return toast('Ce fichier n’est pas une sauvegarde Feuillet'); }
   if (!d || d.app !== 'feuillet' || !Array.isArray(d.notebooks) || !Array.isArray(d.pages)) return toast('Ce fichier n’est pas une sauvegarde Feuillet');
@@ -3176,10 +3216,359 @@ async function exportPdf(nb) {
   } catch (e) { console.error(e); b.done(); toast('L’export PDF a échoué'); }
 }
 
+/* ---------- Voir ses carnets sur le téléphone ----------
+   Sur la tablette : « Envoyer vers mon téléphone » prépare UN fichier qui contient tous les carnets (pages + images),
+   qu'elle range dans iCloud Drive (ou envoie par AirDrop).
+   Sur le téléphone : « Ouvrir la copie de la tablette » range ce fichier dans une base à part (RDB),
+   et un lecteur permet de feuilleter et d'agrandir les pages. Rien ne peut y être modifié,
+   et les vrais carnets (base « feuillet ») ne sont jamais touchés. */
+const RD_MAGIC = 'FEUILLET-LECTURE-1\n';
+const RD_NAME = 'Feuillet - copie pour le telephone.feuillet';
+const isPhone = () => Math.min(screen.width || innerWidth, screen.height || innerHeight) < 600;
+const whenTxt = t => { const s = fmtDate(t); return /^\d/.test(s) ? 'le ' + s : s; };
+const mo = n => (n / 1048576 < 1 ? '< 1' : (n / 1048576).toFixed(n > 1e7 ? 0 : 1).replace('.', ',')) + ' Mo';
+
+async function readerInfo() { try { return await RDB.get('meta', 'info'); } catch (e) { return null; } }
+
+function phoneDialog() {
+  const phone = isPhone();
+  const sendBox = h('div', { class: 'ph-step' },
+    h('h3', null, 'Sur la tablette'),
+    h('ol', null,
+      h('li', null, 'Touche « Préparer la copie ».'),
+      h('li', null, 'Touche « Enregistrer », puis « Enregistrer dans Fichiers » → iCloud Drive. (Tu peux aussi l’envoyer par AirDrop à ton téléphone.)'),
+      h('li', null, 'Si le fichier existe déjà, choisis « Remplacer ».')),
+    P.lastSent ? h('p', { class: 'note' }, 'Dernier envoi : ' + whenTxt(P.lastSent) + '.') : null,
+    h('button', { class: 'btn primary', onclick: sendToPhone }, h('span', { html: icon('phone') }), 'Préparer la copie'));
+  const openBox = h('div', { class: 'ph-step' },
+    h('h3', null, 'Sur le téléphone'),
+    h('ol', null,
+      h('li', null, 'Ouvre Feuillet sur ton téléphone et touche ce même bouton (le petit téléphone en haut de l’accueil).'),
+      h('li', null, 'Touche « Ouvrir la copie de la tablette », puis « Choisir un fichier ».'),
+      h('li', null, 'Dans iCloud Drive, choisis « Feuillet - copie pour le telephone ».')),
+    h('button', { class: 'btn' + (phone ? ' primary' : ''), onclick: importReaderCopy }, h('span', { html: icon('file') }), 'Ouvrir la copie de la tablette'));
+  const m = modal({
+    title: 'Voir mes carnets sur le téléphone',
+    body: [phone ? openBox : sendBox, phone ? sendBox : openBox,
+      h('p', { class: 'note' }, 'Sur le téléphone, la copie se regarde seulement : rien n’est changé sur la tablette. Quand tu as ajouté des choses sur la tablette, renvoie une copie pour mettre le téléphone à jour.')],
+  });
+  readerInfo().then(info => {
+    if (!info) return;
+    openBox.append(h('button', { class: 'btn', onclick: () => { m.close(); openReader(); } }, h('span', { html: icon('template') }),
+      'Voir la copie reçue ' + whenTxt(info.date)));
+  });
+}
+
+/* Préparer la copie (sur la tablette) */
+async function sendToPhone() {
+  const b = busy('Préparation de la copie…');
+  let blob, n = 0;
+  try {
+    await flushSaves();
+    const all = await DB.all('notebooks'), byId = new Map(all.map(x => [x.id, x]));
+    // le carnet tuto jamais utilisé n'est pas envoyé (le téléphone a déjà le sien)
+    const unused = nb => nb.tuto && !(nb.updated - nb.created > 120000);
+    const skip = nb => unused(nb) || (nb.title === 'Album photo' && nb.parent && byId.get(nb.parent) && unused(byId.get(nb.parent)) && !(nb.updated - nb.created > 120000));
+    const nbs = all.filter(nb => !skip(nb)), pages = [], used = new Set();
+    for (const nb of nbs) {
+      if (nb.cover && nb.cover.a) used.add(nb.cover.a);
+      for (const pid of nb.pages || []) {
+        const pg = await DB.get('pages', pid); if (!pg) continue;
+        pages.push(pg); if (pg.bgA) used.add(pg.bgA);
+        for (const it of pg.items || []) if (it.t === 'img' && it.a) used.add(it.a);
+      }
+    }
+    const meta = [], parts = [];
+    let k = 0;
+    for (const id of used) {
+      if (++k % 20 === 0) b.set(`Préparation de la copie… (${k} images sur ${used.size})`);
+      const rec = await DB.get('assets', id); if (!rec || !rec.blob) continue;
+      meta.push({ id, type: rec.blob.type || 'image/png', size: rec.blob.size }); parts.push(rec.blob);
+    }
+    const head = new TextEncoder().encode(JSON.stringify({ app: 'feuillet', kind: 'lecture', v: 1, date: Date.now(), notebooks: nbs, pages, assets: meta }));
+    blob = new Blob([RD_MAGIC, String(head.length).padStart(12, '0') + '\n', head, ...parts], { type: 'application/octet-stream' });
+    n = nbs.length;
+  } catch (e) { console.error(e); b.done(); return toast('La copie n’a pas pu être préparée', 4000); }
+  b.done();
+  P.lastSent = Date.now(); savePrefs();
+  // le partage doit partir d'un toucher : on montre un bouton une fois le fichier prêt
+  const m = modal({
+    title: 'Copie prête',
+    body: [h('p', null, `${n} carnet${n > 1 ? 's' : ''} · ${mo(blob.size)}`),
+      h('p', { class: 'note' }, 'Touche « Enregistrer », puis « Enregistrer dans Fichiers » et choisis iCloud Drive. Si un fichier du même nom existe déjà, choisis « Remplacer ».')],
+    foot: [h('button', { class: 'btn primary', onclick: () => { m.close(); shareCopy(blob); } }, h('span', { html: icon('share') }), 'Enregistrer')],
+  });
+}
+function shareCopy(blob) {
+  const done = () => toast('C’est envoyé ! Sur le téléphone : bouton téléphone, puis « Ouvrir la copie de la tablette ».', 5500);
+  for (const type of ['application/octet-stream', 'text/plain']) {
+    const f = new File([blob], RD_NAME, { type });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [f] })) {
+        S.pickerOpen = true;
+        navigator.share({ files: [f] }).then(done, e => { if (e && e.name !== 'AbortError') downloadCopy(blob); })
+          .finally(() => setTimeout(() => (S.pickerOpen = false), 1500));
+        return;
+      }
+    } catch (e) { }
+  }
+  downloadCopy(blob);
+}
+function downloadCopy(blob) {
+  try { const a = h('a', { href: URL.createObjectURL(blob), download: RD_NAME }); document.body.append(a); a.click(); a.remove(); } catch (e) { }
+  toast(inFrame ? 'Dans cet aperçu, l’enregistrement de fichiers peut être bloqué. Il fonctionne dans l’appli installée.' : 'Fichier enregistré dans Téléchargements : ' + RD_NAME, 5000);
+}
+
+/* Ouvrir la copie (sur le téléphone) */
+async function importReaderCopy() {
+  $('#fileAny').removeAttribute('accept'); // un fichier « .feuillet » n'est pas connu de l'iPhone : on ne filtre pas
+  const [f] = await pickFile('#fileAny', null); if (!f) return;
+  const b = busy('Ouverture de la copie…');
+  try {
+    const start = await f.slice(0, 64).text();
+    let H0, json = null, off = 0;
+    if (start.startsWith(RD_MAGIC)) {
+      const L = parseInt(start.slice(RD_MAGIC.length, RD_MAGIC.length + 12), 10); off = RD_MAGIC.length + 13;
+      H0 = JSON.parse(await f.slice(off, off + L).text()); off += L;
+    } else if (start.trimStart().startsWith('{')) { // une sauvegarde complète marche aussi
+      json = JSON.parse(await f.text()); H0 = json;
+    }
+    if (!H0 || H0.app !== 'feuillet' || !Array.isArray(H0.notebooks) || !Array.isArray(H0.pages)) throw new Error('format');
+    for (const st of ['assets', 'pages', 'notebooks', 'meta']) await RDB.clear(st);
+    const list = json ? json.assets || [] : H0.assets || [];
+    let k = 0;
+    for (const a of list) {
+      if (++k % 20 === 0) b.set(`Ouverture de la copie… (${k} images sur ${list.length})`);
+      let blob;
+      if (json) blob = b64ToBlob(a.d);
+      else { blob = new Blob([await f.slice(off, off + a.size).arrayBuffer()], { type: a.type }); off += a.size; }
+      await RDB.put('assets', { id: a.id, blob, t: Date.now() });
+      const e = imgCache.get(a.id); if (e && !e.ready) imgCache.delete(a.id);
+    }
+    for (const pg of H0.pages) await RDB.put('pages', pg);
+    for (const nb of H0.notebooks) await RDB.put('notebooks', nb);
+    await RDB.put('meta', { id: 'info', date: H0.date || Date.now(), n: H0.notebooks.length, at: Date.now() });
+    b.done(); closeAllModals(); renderHome(); openReader();
+    toast(H0.notebooks.length + ' carnet' + (H0.notebooks.length > 1 ? 's' : '') + ' de la tablette', 3000);
+  } catch (e) {
+    console.error(e); b.done();
+    toast(e && e.name === 'QuotaExceededError' ? 'Il n’y a plus assez de place sur ce téléphone pour la copie.' : 'Ce fichier n’est pas une copie Feuillet. Choisis « Feuillet - copie pour le telephone ».', 5500);
+  }
+}
+
+/* Carte sur l'accueil */
+async function renderPhoneCard() {
+  const w = $('#phoneWrap'); if (!w) return;
+  const info = await readerInfo(); w.innerHTML = '';
+  const card = (eyebrow, ttl, sub, onclick) => h('button', { class: 'resume', onclick }, h('span', { class: 'rd-ico', html: icon('phone') }),
+    h('div', { class: 'rt' }, h('div', { class: 'eyebrow' }, eyebrow), h('div', { class: 'ttl' }, ttl), h('div', { class: 'sub' }, sub)),
+    h('span', { class: 'ib', html: '<svg class="i" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>' }));
+  if (info) w.append(card('Carnets de la tablette', `${info.n} carnet${info.n > 1 ? 's' : ''} à regarder`, 'Copie envoyée ' + whenTxt(info.date) + ' · lecture seule', () => openReader()));
+  else if (isPhone()) w.append(card('Carnets de la tablette', 'Voir les carnets de ta tablette', 'Envoie une copie depuis la tablette, puis ouvre-la ici', () => phoneDialog()));
+}
+
+/* ---------- Le lecteur ---------- */
+const RD = { nbs: [], info: null, cur: null, io: null };
+function rdBar(title, sub, onBack, ...extra) {
+  return h('div', { class: 'rd-bar' },
+    h('button', { class: 'ib', 'aria-label': 'Retour', html: icon('arrowL'), onclick: onBack }),
+    h('div', { class: 'tt' }, h('b', null, title), sub ? h('span', null, sub) : null), ...extra);
+}
+async function openReader(nbId) {
+  RD.info = await readerInfo(); RD.nbs = (await RDB.all('notebooks').catch(() => [])) || [];
+  let el = $('#reader'); if (!el) { el = h('div', { id: 'reader' }); document.body.append(el); }
+  el.hidden = false;
+  if (nbId) rdNotebook(nbId); else rdShelf();
+}
+function closeReader() { rzClose(); rdFree(); const el = $('#reader'); if (el) { el.hidden = true; el.innerHTML = ''; } renderHome(); }
+function rdFree() {
+  if (RD.io) { RD.io.disconnect(); RD.io = null; }
+  $$('#reader .rd-pg').forEach(rdUnrender); RD.cur = null;
+}
+function rdShelf() {
+  const el = $('#reader'); rdFree(); el.innerHTML = '';
+  const ids = new Set(RD.nbs.map(n => n.id));
+  const roots = RD.nbs.filter(n => !n.parent || !ids.has(n.parent)).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  el.append(rdBar('Carnets de la tablette', RD.info ? 'Copie envoyée ' + whenTxt(RD.info.date) + ' · lecture seule' : 'Lecture seule', closeReader,
+    h('button', { class: 'btn', onclick: () => phoneDialog() }, 'Mettre à jour')));
+  const inn = h('div', { class: 'rd-in' }); el.append(h('div', { class: 'rd-scroll' }, inn));
+  if (!roots.length) { inn.append(h('div', { class: 'rd-empty' }, 'Aucun carnet dans cette copie.')); return; }
+  const shelf = h('div', { class: 'rd-shelf' }); roots.forEach(nb => shelf.append(rdCard(nb))); inn.append(shelf);
+}
+function rdCard(nb) {
+  const kids = RD.nbs.filter(k => k.parent === nb.id).length, n = (nb.pages || []).length;
+  return h('button', { class: 'book rd-book', 'aria-label': 'Ouvrir ' + (nb.title || 'Sans titre'), onclick: () => rdNotebook(nb.id) }, coverEl(nb.cover, nb.title),
+    h('div', { class: 'meta' }, h('div', { class: 't' }, nb.title || 'Sans titre'),
+      h('div', { class: 'd' }, n + ' p.' + (kids ? ' · ' + kids + (kids > 1 ? ' carnets' : ' carnet') : ''))));
+}
+async function rdPreload(pg) {
+  const ids = []; if (pg.bg === 'img' && pg.bgA) ids.push(pg.bgA);
+  for (const it of pg.items || []) if (it.t === 'img' && it.a) ids.push(it.a);
+  await Promise.all(ids.map(id => getImg(id).p));
+}
+// dessine la zone (x, y, w, h) de la page, à k points par unité
+function rdDraw(c, pg, x, y, w, hh, k) {
+  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(hh * k));
+  const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = pg.paper || '#ffffff'; g.fillRect(0, 0, c.width, c.height);
+  g.setTransform(k, 0, 0, k, -x * k, -y * k);
+  drawBg(g, pg); renderItems(g, pg.items || []);
+  return c;
+}
+async function rdNotebook(id) {
+  const nb = RD.nbs.find(n => n.id === id); if (!nb) return rdShelf();
+  const el = $('#reader'); rdFree(); el.innerHTML = '';
+  const parent = nb.parent && RD.nbs.find(n => n.id === nb.parent);
+  const pgs = (await Promise.all((nb.pages || []).map(pid => RDB.get('pages', pid)))).filter(Boolean);
+  el.append(rdBar(nb.title || 'Sans titre', pgs.length + (pgs.length > 1 ? ' pages' : ' page') + ' · lecture seule', () => (parent ? rdNotebook(parent.id) : rdShelf())));
+  const sc = h('div', { class: 'rd-scroll' }), inn = h('div', { class: 'rd-in' }); sc.append(inn); el.append(sc);
+  RD.cur = { nb, pgs, inn };
+  const kids = RD.nbs.filter(k => k.parent === nb.id);
+  if (kids.length) { const sh = h('div', { class: 'rd-shelf' }); kids.forEach(k => sh.append(rdCard(k))); inn.append(h('div', { class: 'rd-lbl' }, 'Carnets rangés dedans'), sh); }
+  if (!pgs.length && !kids.length) inn.append(h('div', { class: 'rd-empty' }, 'Ce carnet est vide.'));
+  RD.io = new IntersectionObserver(es => es.forEach(e => (e.isIntersecting ? rdRender(e.target) : rdUnrender(e.target))), { root: sc, rootMargin: '150% 0px' });
+  pgs.forEach((pg, i) => {
+    const hh = H(pg), box = h('div', { class: 'rd-pg', 'data-i': i, style: { aspectRatio: `${PW} / ${Math.round(hh)}`, background: pg.paper || '#fff' } });
+    box.onclick = e => { if (!e.target.closest('.lk')) rzOpen(i); };
+    for (const L of (pg.items || []).filter(x => x.t === 'link')) { // liens du sommaire / des onglets : ils marchent aussi ici
+      const to = pgs.findIndex(p => p.id === L.to); if (to < 0) continue;
+      box.append(h('button', { class: 'lk', 'aria-label': 'Aller à la page ' + (to + 1), style: { left: L.x / PW * 100 + '%', top: L.y / hh * 100 + '%', width: L.w / PW * 100 + '%', height: L.h / hh * 100 + '%' },
+        onclick: () => rdScrollTo(to) }));
+    }
+    inn.append(box, h('div', { class: 'rd-num' }, (i + 1) + ' / ' + pgs.length));
+    RD.io.observe(box);
+  });
+}
+function rdScrollTo(i) { const b = RD.cur && RD.cur.inn.querySelector(`.rd-pg[data-i="${i}"]`); if (b) b.scrollIntoView({ block: 'start' }); }
+async function rdRender(box) {
+  if (box.dataset.st || !RD.cur) return;
+  box.dataset.st = 'wait'; const pg = RD.cur.pgs[+box.dataset.i];
+  await rdPreload(pg); if (box.dataset.st !== 'wait') return;
+  const w = Math.min(1400, Math.max(300, Math.round(box.clientWidth * (window.devicePixelRatio || 1))));
+  const c = rdDraw(document.createElement('canvas'), pg, 0, 0, PW, H(pg), w / PW);
+  c.toBlob(bl => {
+    c.width = c.height = 0;
+    if (!bl || box.dataset.st !== 'wait') return;
+    box._url = URL.createObjectURL(bl); box.prepend(h('img', { src: box._url, alt: 'Page ' + (+box.dataset.i + 1) })); box.dataset.st = 'ok';
+  }, 'image/jpeg', .9);
+}
+function rdUnrender(box) {
+  if (box._url) { URL.revokeObjectURL(box._url); box._url = null; }
+  const im = box.querySelector('img'); if (im) im.remove(); delete box.dataset.st;
+}
+
+/* Une page en grand : pincer pour agrandir, glisser pour changer de page */
+const RZ = { i: 0, s: 1, tx: 0, ty: 0, fit: 1, ptrs: new Map(), g: null, tok: 0, lastTap: null, dT: 0 };
+function rzOpen(i) {
+  rzClose();
+  const st = h('div', { class: 'st' }), sh = h('div', { class: 'sh' }), base = h('canvas'), dt = h('canvas', { class: 'dt', hidden: true });
+  sh.append(base, dt); st.append(sh);
+  const lbl = h('span'), prev = h('button', { class: 'ib', 'aria-label': 'Page précédente', html: '<svg class="i" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>', onclick: () => rzShow(RZ.i - 1) }),
+    next = h('button', { class: 'ib', 'aria-label': 'Page suivante', html: '<svg class="i" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>', onclick: () => rzShow(RZ.i + 1) });
+  const z = h('div', { id: 'rzoom' }, rdBar(RD.cur.nb.title || 'Sans titre', 'Pince pour agrandir · touche deux fois pour zoomer', rzClose), st, h('div', { class: 'rd-nav' }, prev, lbl, next));
+  document.body.append(z);
+  Object.assign(RZ, { z, st, sh, base, dt, lbl, prev, next });
+  st.addEventListener('pointerdown', rzDown); st.addEventListener('pointermove', rzMove);
+  st.addEventListener('pointerup', rzUp); st.addEventListener('pointercancel', rzUp);
+  st.addEventListener('wheel', e => { e.preventDefault(); const r = st.getBoundingClientRect(); rzZoomAt(RZ.s * Math.exp(-e.deltaY / 300), e.clientX - r.left, e.clientY - r.top); rzLater(); }, { passive: false });
+  RZ.onResize = () => rzShow(RZ.i, true); addEventListener('resize', RZ.onResize);
+  rzShow(i);
+}
+function rzClose() {
+  if (!RZ.z) return;
+  removeEventListener('resize', RZ.onResize); RZ.base.width = RZ.base.height = 0; RZ.dt.width = RZ.dt.height = 0;
+  RZ.z.remove(); RZ.z = null; RZ.ptrs.clear(); RZ.g = null; clearTimeout(RZ.dT);
+  if (RD.cur) rdScrollTo(RZ.i);
+}
+async function rzShow(i, keep) {
+  const pgs = RD.cur.pgs; if (i < 0 || i >= pgs.length) return;
+  const tok = ++RZ.tok, pg = pgs[i]; RZ.i = i; RZ.pg = pg;
+  RZ.lbl.textContent = `Page ${i + 1} / ${pgs.length}`; RZ.prev.disabled = i === 0; RZ.next.disabled = i === pgs.length - 1;
+  const W = RZ.st.clientWidth, Hs = RZ.st.clientHeight, hh = H(pg);
+  RZ.fit = Math.min(W / PW, isPhone() ? 1e9 : Hs / hh); // téléphone : la page prend toute la largeur ; tablette : la page entière
+  if (!keep) { RZ.s = 1; RZ.tx = 0; RZ.ty = 0; }
+  RZ.sh.style.width = PW * RZ.fit + 'px'; RZ.sh.style.height = hh * RZ.fit + 'px'; RZ.sh.style.background = pg.paper || '#fff';
+  RZ.dt.hidden = true; rzApply();
+  await rdPreload(pg); if (tok !== RZ.tok || !RZ.z) return;
+  const dpr = window.devicePixelRatio || 1;
+  rdDraw(RZ.base, pg, 0, 0, PW, hh, Math.min(RZ.fit * dpr * 1.5, Math.sqrt(5e6 / (PW * hh))));
+  rzDetail();
+}
+function rzApply() {
+  const W = RZ.st.clientWidth, Hs = RZ.st.clientHeight, cw = PW * RZ.fit * RZ.s, ch = H(RZ.pg) * RZ.fit * RZ.s;
+  RZ.tx = cw <= W ? (W - cw) / 2 : clamp(RZ.tx, W - cw, 0);
+  RZ.ty = ch <= Hs ? (Hs - ch) / 2 : clamp(RZ.ty, Hs - ch, 0);
+  RZ.sh.style.transform = `translate(${RZ.tx}px,${RZ.ty}px) scale(${RZ.s})`;
+}
+function rzZoomAt(s, x, y) { // garde le point (x, y) de l'écran au même endroit de la page
+  s = clamp(s, 1, 8); const px = (x - RZ.tx) / RZ.s, py = (y - RZ.ty) / RZ.s;
+  RZ.s = s; RZ.tx = x - px * s; RZ.ty = y - py * s; rzApply();
+}
+function rzLater() { clearTimeout(RZ.dT); RZ.dT = setTimeout(rzDetail, 140); }
+// au zoom, la partie visible est redessinée à la bonne taille : tout reste net
+function rzDetail() {
+  if (!RZ.z || !RZ.pg) return;
+  if (RZ.s < 1.08) { RZ.dt.hidden = true; return; }
+  const W = RZ.st.clientWidth, Hs = RZ.st.clientHeight, u = RZ.fit * RZ.s, hh = H(RZ.pg);
+  const x0 = Math.max(0, -RZ.tx / u), y0 = Math.max(0, -RZ.ty / u), x1 = Math.min(PW, (W - RZ.tx) / u), y1 = Math.min(hh, (Hs - RZ.ty) / u);
+  if (x1 <= x0 || y1 <= y0) return;
+  let k = u * (window.devicePixelRatio || 1); const area = (x1 - x0) * (y1 - y0);
+  if (area * k * k > 6e6) k = Math.sqrt(6e6 / area);
+  rdDraw(RZ.dt, RZ.pg, x0, y0, x1 - x0, y1 - y0, k);
+  Object.assign(RZ.dt.style, { left: x0 * RZ.fit + 'px', top: y0 * RZ.fit + 'px', width: (x1 - x0) * RZ.fit + 'px', height: (y1 - y0) * RZ.fit + 'px' });
+  RZ.dt.hidden = false;
+}
+const rzPt = e => { const r = RZ.st.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+function rzDown(e) {
+  try { RZ.st.setPointerCapture(e.pointerId); } catch (er) { }
+  RZ.ptrs.set(e.pointerId, rzPt(e));
+  const ps = [...RZ.ptrs.values()];
+  if (ps.length === 1) RZ.g = { k: 'one', x: ps[0].x, y: ps[0].y, tx: RZ.tx, ty: RZ.ty, t: performance.now(), moved: false };
+  else if (ps.length === 2) {
+    const [a, b] = ps; RZ.g = { k: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, s: RZ.s, tx: RZ.tx, ty: RZ.ty };
+  }
+}
+function rzMove(e) {
+  if (!RZ.ptrs.has(e.pointerId) || !RZ.g) return;
+  RZ.ptrs.set(e.pointerId, rzPt(e));
+  const g = RZ.g, ps = [...RZ.ptrs.values()];
+  if (g.k === 'pinch' && ps.length >= 2) {
+    const [a, b] = ps, d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    const s = clamp(g.s * d / g.d, 1, 8), px = (g.mx - g.tx) / g.s, py = (g.my - g.ty) / g.s;
+    RZ.s = s; RZ.tx = mx - px * s; RZ.ty = my - py * s; rzApply();
+  } else if (g.k === 'one') {
+    const p = ps[0], dx = p.x - g.x, dy = p.y - g.y;
+    if (Math.hypot(dx, dy) > 8) g.moved = true;
+    if (g.moved) { RZ.tx = g.tx + dx; RZ.ty = g.ty + dy; rzApply(); }
+  }
+}
+function rzUp(e) {
+  const p = RZ.ptrs.get(e.pointerId); RZ.ptrs.delete(e.pointerId);
+  const g = RZ.g; if (!g || !p) return;
+  if (g.k === 'pinch') { if (RZ.ptrs.size === 0) RZ.g = null; else { const q = [...RZ.ptrs.values()][0]; RZ.g = { k: 'one', x: q.x, y: q.y, tx: RZ.tx, ty: RZ.ty, t: performance.now(), moved: true }; } rzLater(); return; }
+  RZ.g = null;
+  if (e.type === 'pointercancel') return rzLater();
+  const dx = p.x - g.x, dy = p.y - g.y;
+  if (!g.moved) { // toucher
+    const u = RZ.fit * RZ.s, px = (p.x - RZ.tx) / u, py = (p.y - RZ.ty) / u;
+    const L = (RZ.pg.items || []).find(x => x.t === 'link' && px >= x.x && px <= x.x + x.w && py >= x.y && py <= x.y + x.h);
+    const to = L ? RD.cur.pgs.findIndex(q => q.id === L.to) : -1;
+    if (to >= 0) { RZ.lastTap = null; return rzShow(to); }
+    const now = performance.now(), lt = RZ.lastTap;
+    if (lt && now - lt.t < 320 && Math.hypot(p.x - lt.x, p.y - lt.y) < 30) { RZ.lastTap = null; rzZoomAt(RZ.s > 1.3 ? 1 : 2.5, p.x, p.y); rzLater(); }
+    else RZ.lastTap = { t: now, x: p.x, y: p.y };
+    return;
+  }
+  // glisser vers la gauche ou la droite quand la page n'est pas agrandie : page suivante / précédente
+  if (RZ.s < 1.08 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.3 && performance.now() - g.t < 900) return rzShow(RZ.i + (dx < 0 ? 1 : -1));
+  rzLater();
+}
+
 /* ---------- Quitter l'appli = retour à l'accueil ---------- */
 function onHide() {
   flushSaves();
   if (P.goHome && !S.pickerOpen && !$('#editor').hidden) { clearSel(true); closeAllModals(); closeEditor(); }
+  if (P.goHome && !S.pickerOpen && $('#reader') && !$('#reader').hidden) { closeAllModals(); closeReader(); }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') onHide(); });
 window.addEventListener('pagehide', onHide);
@@ -3216,10 +3605,10 @@ async function resetTutorial(keep) {
 }
 /* ---------- Démarrage ---------- */
 (async function start() {
-  await DB.open(); await loadPrefs();
+  await DB.open(); await RDB.open('feuillet-lecture'); await loadPrefs();
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { }
   initEditor(); initMosaicDrag();
-  $('#btnNew').onclick = () => newNotebookDialog(); $('#btnPdf').onclick = importPdf; $('#btnSettings').onclick = settingsDialog;
+  $('#btnNew').onclick = () => newNotebookDialog(); $('#btnPdf').onclick = importPdf; $('#btnSettings').onclick = settingsDialog; $('#btnPhone').onclick = () => phoneDialog();
   $$('.chip[data-f]').forEach(c => c.onclick = () => { S.filter = c.dataset.f; $('#q').value = ''; runSearch(); renderHome(); });
   $('#q').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(runSearch, 180); });
   if (document.fonts) document.fonts.ready.then(() => { textCache = new WeakMap(); boundsCache = new WeakMap(); if (curPage()) requestRender(); });
