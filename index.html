@@ -3224,7 +3224,7 @@ async function exportPdf(nb) {
    Sur le téléphone : « Ouvrir la copie de la tablette » range ce fichier dans une base à part (RDB),
    et un lecteur permet de feuilleter et d'agrandir les pages. Rien ne peut y être modifié,
    et les vrais carnets (base « feuillet ») ne sont jamais touchés. */
-const APP_V = 26; // affiché dans la fenêtre de synchro, pour vérifier que la mise à jour est bien arrivée
+const APP_V = 27; // affiché dans la fenêtre de synchro, pour vérifier que la mise à jour est bien arrivée
 const RD_MAGIC = 'FEUILLET-LECTURE-1\n';
 const RD_NAME = 'Feuillet - copie pour le telephone.feuillet';
 const isPhone = () => Math.min(screen.width || innerWidth, screen.height || innerHeight) < 600;
@@ -3757,9 +3757,14 @@ function syncPull(force) {
     const L = await syLoadPhone(); if (!L || !navigator.onLine) return false;
     pullT = Date.now();
     const cfg = L.cfg, key = await syKey(cfg.key);
+    // GitHub « corrige » en texte les fichiers qu'il croit être du texte quand on les lit par leur nom (ça abîme les données chiffrées).
+    // On lit donc chaque fichier par son empreinte (API des blobs Git), qui rend les octets exacts.
+    const SHA = {};
+    { const t = await gh(cfg, '/git/trees/HEAD?recursive=1'); for (const f of t.tree || []) if (f.type === 'blob') SHA[f.path] = f.sha; }
+    const one = path => { if (!SHA[path]) { const e = new Error('absent : ' + path); e.status = 404; throw e; } return gh(cfg, '/git/blobs/' + SHA[path], { raw: true }); };
     const raw = async (path, n) => { // un fichier, ou ses morceaux recollés
-      if (!n) return gh(cfg, '/contents/' + path, { raw: true });
-      const bufs = []; for (let i = 0; i < n; i++) bufs.push(await gh(cfg, '/contents/' + path + '~' + i, { raw: true }));
+      if (!n) return one(path);
+      const bufs = []; for (let i = 0; i < n; i++) bufs.push(await one(path + '~' + i));
       return new Blob(bufs).arrayBuffer();
     };
     let mb = await raw('m');
