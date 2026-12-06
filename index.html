@@ -3602,6 +3602,7 @@ const syMsg = e => !navigator.onLine || (e && e.name === 'TypeError') ? 'Pas d�
   : e && e.status === 401 ? 'La clé d’accès GitHub est refusée (expirée ou mal copiée).'
   : e && (e.status === 404 || e.status === 403) ? 'Le dépôt est introuvable, ou la clé n’a pas le droit d’y écrire.'
   : e && e.status === 409 && /empty/i.test(e.msg || '') ? 'Le dépôt est vide : ajoute-lui un fichier README sur GitHub.'
+  : e && /too large/i.test(e.msg || '') ? 'GitHub trouve un fichier trop gros. Envoie une capture de ce message.'
   : 'La synchro n’a pas marché (' + ((e && (e.msg || e.message)) || 'erreur') + ').';
 
 // ce qui part sur le téléphone : la même chose que la copie manuelle
@@ -3652,13 +3653,21 @@ async function syncPush(force) {
           break;
         } catch (e) { if (tries < 2 && (e.status === 409 || e.status === 422)) continue; throw e; }
       }
-      for (const [k, v] of pendDone) st.done[k] = v;
+      for (const [k, v] of pendDone) { if (k[0] === '#') { if (v) st.parts[k.slice(1)] = v; else delete st.parts[k.slice(1)]; } else st.done[k] = v; }
       pend = []; pendDone = []; pendSize = 0; await sySave();
     };
+    if (!st.parts) st.parts = {};
+    const PART = 1e6; // GitHub refuse les gros envois : les fichiers partent en morceaux d'environ 1 Mo, recollés par le téléphone
+    const blobUp = async b => (await gh(cfg, '/git/blobs', { method: 'POST', body: JSON.stringify({ content: await blobB64(b), encoding: 'base64' }) })).sha;
     const add = async (path, blob, val, msg) => {
-      const r = await gh(cfg, '/git/blobs', { method: 'POST', body: JSON.stringify({ content: await blobB64(blob), encoding: 'base64' }) });
-      pend.push({ path, mode: '100644', type: 'blob', sha: r.sha }); pendDone.push([path, val]); pendSize += blob.size;
-      if (pend.length >= 40 || pendSize > 20e6) await commit(msg);
+      const n = blob.size > PART ? Math.ceil(blob.size / PART) : 0;
+      if (!n) pend.push({ path, mode: '100644', type: 'blob', sha: await blobUp(blob) });
+      else {
+        for (let i = 0; i < n; i++) pend.push({ path: path + '~' + i, mode: '100644', type: 'blob', sha: await blobUp(blob.slice(i * PART, (i + 1) * PART)) });
+        if (path === 'm') pend.push({ path: 'm', mode: '100644', type: 'blob', sha: await blobUp(new Blob([JSON.stringify({ parts: n })])) });
+      }
+      pendDone.push([path, val]); pendDone.push(['#' + path, n]); pendSize += blob.size;
+      if (pend.length >= 60 || pendSize > 15e6) await commit(msg);
     };
     const { nbs, pages, used } = await phoneSet();
     let n = 0, tooBig = 0;
@@ -3680,7 +3689,9 @@ async function syncPush(force) {
     }
     await commit('carnets');
     const assetsMeta = [...used].filter(id => st.done['a/' + id] === 1);
-    const man = JSON.stringify({ app: 'feuillet', kind: 'sync', v: 1, notebooks: nbs, pages: hp, assets: assetsMeta });
+    const parts = {}; for (const id of assetsMeta) if (st.parts['a/' + id]) parts['a/' + id] = st.parts['a/' + id];
+    for (const id in hp) if (st.parts['p/' + id]) parts['p/' + id] = st.parts['p/' + id];
+    const man = JSON.stringify({ app: 'feuillet', kind: 'sync', v: 1, notebooks: nbs, pages: hp, assets: assetsMeta, parts });
     const mh = await syHash(man);
     if (st.done.m !== mh) { // le sommaire en dernier : le téléphone ne voit jamais une page qui n'est pas encore en ligne
       await add('m', await syEnc(key, JSON.stringify({ ...JSON.parse(man), date: Date.now() })), mh, 'sommaire');
@@ -3702,19 +3713,26 @@ function syncPull(force) {
     const L = await syLoadPhone(); if (!L || !navigator.onLine) return false;
     pullT = Date.now();
     const cfg = L.cfg, key = await syKey(cfg.key);
-    const man = JSON.parse(new TextDecoder().decode(await syDec(key, await gh(cfg, '/contents/m', { raw: true }))));
+    const raw = async (path, n) => { // un fichier, ou ses morceaux recollés
+      if (!n) return gh(cfg, '/contents/' + path, { raw: true });
+      const bufs = []; for (let i = 0; i < n; i++) bufs.push(await gh(cfg, '/contents/' + path + '~' + i, { raw: true }));
+      return new Blob(bufs).arrayBuffer();
+    };
+    let mb = await raw('m');
+    try { const t = new TextDecoder().decode(mb.slice(0, 40)); if (t.startsWith('{"parts":')) mb = await raw('m', JSON.parse(new TextDecoder().decode(mb)).parts); } catch (e) { }
+    const man = JSON.parse(new TextDecoder().decode(await syDec(key, mb))), P2 = man.parts || {};
     const had = L.pages || {}; if (L.date === man.date && !force) return false;
     let changed = false;
     for (const id of man.assets || []) {
       if (await RDB.get('assets', id)) continue;
-      const buf = await syDec(key, await gh(cfg, '/contents/a/' + id, { raw: true }));
+      const buf = await syDec(key, await raw('a/' + id, P2['a/' + id]));
       await RDB.put('assets', { id, blob: new Blob([buf]), t: Date.now() }); changed = true;
       const e = imgCache.get(id); if (e && !e.ready) imgCache.delete(id);
     }
     const now = {};
     for (const [id, hh] of Object.entries(man.pages || {})) {
       if (had[id] === hh && await RDB.get('pages', id)) { now[id] = hh; continue; }
-      const pg = JSON.parse(new TextDecoder().decode(await syDec(key, await gh(cfg, '/contents/p/' + id, { raw: true }))));
+      const pg = JSON.parse(new TextDecoder().decode(await syDec(key, await raw('p/' + id, P2['p/' + id]))));
       await RDB.put('pages', pg); now[id] = hh; changed = true;
     }
     // ce qui a été supprimé sur l'iPad disparaît aussi du téléphone
