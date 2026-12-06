@@ -3224,7 +3224,7 @@ async function exportPdf(nb) {
    Sur le téléphone : « Ouvrir la copie de la tablette » range ce fichier dans une base à part (RDB),
    et un lecteur permet de feuilleter et d'agrandir les pages. Rien ne peut y être modifié,
    et les vrais carnets (base « feuillet ») ne sont jamais touchés. */
-const APP_V = 23; // affiché dans la fenêtre de synchro, pour vérifier que la mise à jour est bien arrivée
+const APP_V = 24; // affiché dans la fenêtre de synchro, pour vérifier que la mise à jour est bien arrivée
 const RD_MAGIC = 'FEUILLET-LECTURE-1\n';
 const RD_NAME = 'Feuillet - copie pour le telephone.feuillet';
 const isPhone = () => Math.min(screen.width || innerWidth, screen.height || innerHeight) < 600;
@@ -3674,6 +3674,13 @@ async function syncPush(force) {
       pendDone.push([path, val]); pendDone.push(['#' + path, n]); pendSize += blob.size;
       if (pend.length >= 60 || pendSize > 15e6) await commit(msg);
     };
+    if (st.mig !== 1) { // les fichiers de plus de 1 Mo envoyés d'un seul bloc ne se relisent pas bien sur l'iPhone : on les renvoie en morceaux
+      try {
+        const t = await gh(cfg, '/git/trees/' + encodeURIComponent(st.branch) + '?recursive=1');
+        for (const f of t.tree || []) if (f.type === 'blob' && f.size > PART && /^[ap]\/[^~]+$/.test(f.path) && !st.parts[f.path]) delete st.done[f.path];
+      } catch (e) { if (e.status !== 404 && e.status !== 409) throw e; }
+      st.mig = 1;
+    }
     const { nbs, pages, used } = await phoneSet();
     let n = 0, tooBig = 0;
     const todoA = [...used].filter(id => !st.done['a/' + id]);
