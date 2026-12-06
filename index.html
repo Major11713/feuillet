@@ -3236,8 +3236,8 @@ function phoneDialog() {
     h('h3', null, 'Sur la tablette'),
     h('ol', null,
       h('li', null, 'Touche « Préparer la copie ».'),
-      h('li', null, 'Touche « Enregistrer », puis « Enregistrer dans Fichiers » → iCloud Drive. (Tu peux aussi l’envoyer par AirDrop à ton téléphone.)'),
-      h('li', null, 'Si le fichier existe déjà, choisis « Remplacer ».')),
+      h('li', null, 'Touche « Enregistrer », puis AirDrop et choisis ton téléphone (le téléphone doit être allumé, à côté, avec AirDrop ouvert).'),
+      h('li', null, 'Si tablette et téléphone ont le même compte Apple, tu peux aussi choisir « Enregistrer dans Fichiers » → iCloud Drive.')),
     P.lastSent ? h('p', { class: 'note' }, 'Dernier envoi : ' + whenTxt(P.lastSent) + '.') : null,
     h('button', { class: 'btn primary', onclick: sendToPhone }, h('span', { html: icon('phone') }), 'Préparer la copie'));
   const openBox = h('div', { class: 'ph-step' },
@@ -3245,7 +3245,7 @@ function phoneDialog() {
     h('ol', null,
       h('li', null, 'Ouvre Feuillet sur ton téléphone et touche ce même bouton (le petit téléphone en haut de l’accueil).'),
       h('li', null, 'Touche « Ouvrir la copie de la tablette », puis « Choisir un fichier ».'),
-      h('li', null, 'Dans iCloud Drive, choisis « Feuillet - copie pour le telephone ».')),
+      h('li', null, 'Choisis « Feuillet - copie pour le telephone » : après un AirDrop il est dans « Sur mon iPhone » → « Téléchargements » (ou dans iCloud Drive si tu l’as rangé là).')),
     h('button', { class: 'btn' + (phone ? ' primary' : ''), onclick: importReaderCopy }, h('span', { html: icon('file') }), 'Ouvrir la copie de la tablette'));
   const m = modal({
     title: 'Voir mes carnets sur le téléphone',
@@ -3295,7 +3295,7 @@ async function sendToPhone() {
   const m = modal({
     title: 'Copie prête',
     body: [h('p', null, `${n} carnet${n > 1 ? 's' : ''} · ${mo(blob.size)}`),
-      h('p', { class: 'note' }, 'Touche « Enregistrer », puis « Enregistrer dans Fichiers » et choisis iCloud Drive. Si un fichier du même nom existe déjà, choisis « Remplacer ».')],
+      h('p', { class: 'note' }, 'Touche « Enregistrer », puis AirDrop et choisis ton téléphone. (Ou « Enregistrer dans Fichiers » → iCloud Drive si les deux ont le même compte Apple.)')],
     foot: [h('button', { class: 'btn primary', onclick: () => { m.close(); shareCopy(blob); } }, h('span', { html: icon('share') }), 'Enregistrer')],
   });
 }
