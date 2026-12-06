@@ -3224,7 +3224,7 @@ async function exportPdf(nb) {
    Sur le téléphone : « Ouvrir la copie de la tablette » range ce fichier dans une base à part (RDB),
    et un lecteur permet de feuilleter et d'agrandir les pages. Rien ne peut y être modifié,
    et les vrais carnets (base « feuillet ») ne sont jamais touchés. */
-const APP_V = 24; // affiché dans la fenêtre de synchro, pour vérifier que la mise à jour est bien arrivée
+const APP_V = 25; // affiché dans la fenêtre de synchro, pour vérifier que la mise à jour est bien arrivée
 const RD_MAGIC = 'FEUILLET-LECTURE-1\n';
 const RD_NAME = 'Feuillet - copie pour le telephone.feuillet';
 const isPhone = () => Math.min(screen.width || innerWidth, screen.height || innerHeight) < 600;
@@ -3585,13 +3585,31 @@ const b64u = {
 };
 const blobB64 = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(b); });
 async function syKey(raw) { return crypto.subtle.importKey('raw', b64u.dec(raw).slice().buffer, 'AES-GCM', false, ['encrypt', 'decrypt']); }
-async function syEnc(key, data) { // data : Blob, ArrayBuffer ou texte → Blob (iv + données chiffrées)
+// Safari (iPhone/iPad) n'arrive pas à déchiffrer d'un coup les gros fichiers (au-delà d'environ 1,2 Mo) :
+// au-delà de 256 Ko, on chiffre par tranches indépendantes (« FSG1 » + pour chaque tranche : iv, longueur, données).
+const SY_SEG = 262144, SY_MAG = [70, 83, 71, 49];
+async function syEnc(key, data) { // data : Blob, ArrayBuffer ou texte → Blob chiffré
   const buf = data instanceof Blob ? await data.arrayBuffer() : typeof data === 'string' ? new TextEncoder().encode(data).slice().buffer : data;
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  return new Blob([iv, await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, buf)]);
+  if (buf.byteLength <= SY_SEG) { const iv = crypto.getRandomValues(new Uint8Array(12)); return new Blob([iv, await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, buf)]); }
+  const out = [new Uint8Array(SY_MAG)];
+  for (let o = 0; o < buf.byteLength; o += SY_SEG) {
+    const iv = crypto.getRandomValues(new Uint8Array(12)), ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, buf.slice(o, o + SY_SEG));
+    const len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, ct.byteLength);
+    out.push(iv, len, new Uint8Array(ct));
+  }
+  return new Blob(out);
 }
-async function syDec(key, buf) { // copies séparées : Safari se trompe quand on lui passe une partie d'un même tampon
-  const u = new Uint8Array(buf), iv = u.slice(0, 12), data = u.slice(12);
+async function syDec(key, buf) { // copies séparées : Safari se trompe aussi quand on lui passe une partie d'un même tampon
+  const u = new Uint8Array(buf);
+  if (u.length > 20 && u[0] === 70 && u[1] === 83 && u[2] === 71 && u[3] === 49) {
+    const out = []; let o = 4;
+    while (o < u.length) {
+      const iv = u.slice(o, o + 12), n = new DataView(u.buffer, u.byteOffset + o + 12, 4).getUint32(0);
+      out.push(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, u.slice(o + 16, o + 16 + n).buffer)); o += 16 + n;
+    }
+    return new Blob(out).arrayBuffer();
+  }
+  const iv = u.slice(0, 12), data = u.slice(12);
   return crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data.buffer);
 }
 async function syHash(s) { return b64u.enc(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))).slice(0, 22); }
@@ -3680,6 +3698,18 @@ async function syncPush(force) {
         for (const f of t.tree || []) if (f.type === 'blob' && f.size > PART && /^[ap]\/[^~]+$/.test(f.path) && !st.parts[f.path]) delete st.done[f.path];
       } catch (e) { if (e.status !== 404 && e.status !== 409) throw e; }
       st.mig = 1;
+    }
+    if (st.mig !== 2) { // les éléments de plus de 1 Mo sont rechiffrés par tranches pour que l'iPhone puisse les lire
+      try {
+        const t = await gh(cfg, '/git/trees/' + encodeURIComponent(st.branch) + '?recursive=1'), tot = {};
+        for (const f of t.tree || []) {
+          if (f.type !== 'blob' || !/^[ap]\//.test(f.path)) continue;
+          const base = f.path.split('~')[0], cut = f.path.includes('~');
+          if (cut === !!st.parts[base]) tot[base] = (tot[base] || 0) + f.size;
+        }
+        for (const k in tot) if (tot[k] > 1e6) delete st.done[k];
+      } catch (e) { if (e.status !== 404 && e.status !== 409) throw e; }
+      st.mig = 2;
     }
     const { nbs, pages, used } = await phoneSet();
     let n = 0, tooBig = 0;
