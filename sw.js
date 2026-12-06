@@ -1,5 +1,5 @@
 /* Feuillet : tout fonctionne sans connexion après la première ouverture */
-const VERSION = 'feuillet-v27b';
+const VERSION = 'feuillet-v27c';
 const LOCAL = ['./', './index.html', './manifest.json', './icon-180.png', './icon-192.png', './icon-512.png'];
 const REMOTE = [
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
@@ -37,7 +37,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url), same = url.origin === location.origin;
   if (same && (req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/'))) {
     // la page : réseau d'abord pour recevoir les mises à jour, sinon la copie enregistrée
-    e.respondWith(fetch(req, { cache: 'no-store' }).then(r => { const cp = r.clone(); caches.open(VERSION).then(c => c.put('./index.html', cp)); return r; }).catch(() => caches.match('./index.html')));
+    e.respondWith(fetch(req.url, { cache: 'no-store', credentials: 'same-origin' }).then(r => { const cp = r.clone(); caches.open(VERSION).then(c => c.put('./index.html', cp)); return r; }).catch(() => caches.match('./index.html')));
     return;
   }
   if (same || /fonts\.(googleapis|gstatic)\.com|cdnjs\.cloudflare\.com/.test(url.host)) {
