@@ -3634,46 +3634,59 @@ async function syncPush(force) {
   if (typeof G !== 'undefined' && G && G.mode === 'draw') return syncSoon(4000); // jamais au milieu d'un trait
   SY.busy = true; SY.dirty = false; SY.status = 'run'; SY.err = ''; syUI();
   try {
-    const cfg = C.cfg, key = await syKey(cfg.key), st = C.state || (C.state = { sha: {}, done: {} });
-    if (force || !st.branch) { // on (re)lit ce qui est déjà en ligne, pour pouvoir remplacer les fichiers
-      const repo = await gh(cfg, ''); st.branch = repo.default_branch;
-      st.sha = {};
-      try { const t = await gh(cfg, '/git/trees/' + encodeURIComponent(st.branch) + '?recursive=1'); for (const f of t.tree || []) if (f.type === 'blob') st.sha[f.path] = f.sha; } catch (e) { if (e.status !== 409 && e.status !== 404) throw e; }
-      if (force) st.done = {};
-    }
-    const put = async (path, blob, what) => {
-      const body = { message: what, content: await blobB64(blob), branch: st.branch }; if (st.sha[path]) body.sha = st.sha[path];
-      let r;
-      try { r = await gh(cfg, '/contents/' + path, { method: 'PUT', body: JSON.stringify(body) }); }
-      catch (e) { // le fichier a changé en ligne : on reprend son empreinte et on recommence une fois
-        if (e.status !== 409 && e.status !== 422) throw e;
-        try { const m = await gh(cfg, '/contents/' + path + '?ref=' + encodeURIComponent(st.branch)); body.sha = m.sha; } catch (x) { delete body.sha; }
-        r = await gh(cfg, '/contents/' + path, { method: 'PUT', body: JSON.stringify(body) });
+    const cfg = C.cfg, key = await syKey(cfg.key), st = C.state || (C.state = { done: {} });
+    if (!st.done) st.done = {};
+    if (force) st.done = {};
+    if (force || !st.branch) st.branch = (await gh(cfg, '')).default_branch;
+    // Envoi par paquets : chaque fichier part d'abord seul (accepte les gros fichiers), puis un seul « enregistrement » GitHub par paquet
+    const refGet = '/git/ref/heads/' + encodeURIComponent(st.branch), refSet = '/git/refs/heads/' + encodeURIComponent(st.branch);
+    let pend = [], pendDone = [], pendSize = 0;
+    const commit = async msg => {
+      if (!pend.length) return;
+      for (let tries = 0; ; tries++) {
+        try {
+          const head = (await gh(cfg, refGet)).object.sha, base = (await gh(cfg, '/git/commits/' + head)).tree.sha;
+          const tree = await gh(cfg, '/git/trees', { method: 'POST', body: JSON.stringify({ base_tree: base, tree: pend }) });
+          const c = await gh(cfg, '/git/commits', { method: 'POST', body: JSON.stringify({ message: msg, tree: tree.sha, parents: [head] }) });
+          await gh(cfg, refSet, { method: 'PATCH', body: JSON.stringify({ sha: c.sha }) });
+          break;
+        } catch (e) { if (tries < 2 && (e.status === 409 || e.status === 422)) continue; throw e; }
       }
-      st.sha[path] = r.content.sha;
+      for (const [k, v] of pendDone) st.done[k] = v;
+      pend = []; pendDone = []; pendSize = 0; await sySave();
+    };
+    const add = async (path, blob, val, msg) => {
+      const r = await gh(cfg, '/git/blobs', { method: 'POST', body: JSON.stringify({ content: await blobB64(blob), encoding: 'base64' }) });
+      pend.push({ path, mode: '100644', type: 'blob', sha: r.sha }); pendDone.push([path, val]); pendSize += blob.size;
+      if (pend.length >= 40 || pendSize > 20e6) await commit(msg);
     };
     const { nbs, pages, used } = await phoneSet();
-    let n = 0;
+    let n = 0, tooBig = 0;
     const todoA = [...used].filter(id => !st.done['a/' + id]);
     for (const id of todoA) { // les images ne changent jamais : envoyées une seule fois
+      SY.prog = `${++n} / ${todoA.length} images`; syUI();
       const rec = await DB.get('assets', id); if (!rec || !rec.blob) continue;
-      await put('a/' + id, await syEnc(key, rec.blob), 'image');
-      st.done['a/' + id] = 1; SY.prog = `${++n} / ${todoA.length} images`; syUI(); await sySave();
+      const enc = await syEnc(key, rec.blob);
+      if (enc.size > 90e6) { st.done['a/' + id] = 'x'; tooBig++; continue; } // au-delà de ce que GitHub accepte
+      try { await add('a/' + id, enc, 1, 'images'); }
+      catch (e) { if (e.status === 422 || e.status === 413) { st.done['a/' + id] = 'x'; tooBig++; } else throw e; }
     }
-    const hp = {};
+    const hp = {}; n = 0;
     for (const pg of pages) {
       const hh = await syHash(JSON.stringify(pg)); hp[pg.id] = hh;
       if (st.done['p/' + pg.id] === hh) continue;
-      await put('p/' + pg.id, await syEnc(key, JSON.stringify(pg)), 'page');
-      st.done['p/' + pg.id] = hh; SY.prog = 'pages'; await sySave();
+      SY.prog = `page ${++n}`; syUI();
+      await add('p/' + pg.id, await syEnc(key, JSON.stringify(pg)), hh, 'pages');
     }
-    const assetsMeta = [...used].filter(id => st.done['a/' + id]).map(id => id);
+    await commit('carnets');
+    const assetsMeta = [...used].filter(id => st.done['a/' + id] === 1);
     const man = JSON.stringify({ app: 'feuillet', kind: 'sync', v: 1, notebooks: nbs, pages: hp, assets: assetsMeta });
     const mh = await syHash(man);
     if (st.done.m !== mh) { // le sommaire en dernier : le téléphone ne voit jamais une page qui n'est pas encore en ligne
-      await put('m', await syEnc(key, JSON.stringify({ ...JSON.parse(man), date: Date.now() })), 'sommaire');
-      st.done.m = mh;
+      await add('m', await syEnc(key, JSON.stringify({ ...JSON.parse(man), date: Date.now() })), mh, 'sommaire');
+      await commit('sommaire');
     }
+    if (tooBig) toast(tooBig + (tooBig > 1 ? ' images trop lourdes n’ont pas pu partir' : ' image trop lourde n’a pas pu partir') + ' vers le téléphone', 5000);
     C.last = Date.now(); SY.status = 'ok'; SY.prog = ''; await sySave();
   } catch (e) { console.warn('synchro', e); SY.status = 'err'; SY.err = syMsg(e); SY.prog = ''; if (!navigator.onLine || (e && e.name === 'TypeError')) SY.status = 'wait'; }
   finally { SY.busy = false; syUI(); if (SY.dirty) syncSoon(); }
