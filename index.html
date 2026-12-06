@@ -3224,6 +3224,7 @@ async function exportPdf(nb) {
    Sur le téléphone : « Ouvrir la copie de la tablette » range ce fichier dans une base à part (RDB),
    et un lecteur permet de feuilleter et d'agrandir les pages. Rien ne peut y être modifié,
    et les vrais carnets (base « feuillet ») ne sont jamais touchés. */
+const APP_V = 21; // affiché dans la fenêtre de synchro, pour vérifier que la mise à jour est bien arrivée
 const RD_MAGIC = 'FEUILLET-LECTURE-1\n';
 const RD_NAME = 'Feuillet - copie pour le telephone.feuillet';
 const isPhone = () => Math.min(screen.width || innerWidth, screen.height || innerHeight) < 600;
@@ -3775,7 +3776,7 @@ function syStateText() {
 const syCode = cfg => 'FEUILLET-' + b64u.enc(new TextEncoder().encode(JSON.stringify(cfg)));
 function syncDialog() {
   const phone = isPhone();
-  const m = modal({ title: 'Mise à jour automatique du téléphone', body: h('div', { id: 'syBody', style: { display: 'flex', flexDirection: 'column', gap: '14px' } }) });
+  const m = modal({ title: 'Mise à jour automatique du téléphone', body: [h('div', { id: 'syBody', style: { display: 'flex', flexDirection: 'column', gap: '14px' } }), h('p', { class: 'note', style: { textAlign: 'right', marginTop: '10px' } }, 'Feuillet version ' + APP_V)] });
   const draw = async () => {
     const b = $('#syBody'); if (!b) return; b.innerHTML = '';
     const L = await syLoadPhone();
