@@ -3224,7 +3224,7 @@ async function exportPdf(nb) {
    Sur le téléphone : « Ouvrir la copie de la tablette » range ce fichier dans une base à part (RDB),
    et un lecteur permet de feuilleter et d'agrandir les pages. Rien ne peut y être modifié,
    et les vrais carnets (base « feuillet ») ne sont jamais touchés. */
-const APP_V = 22; // affiché dans la fenêtre de synchro, pour vérifier que la mise à jour est bien arrivée
+const APP_V = 23; // affiché dans la fenêtre de synchro, pour vérifier que la mise à jour est bien arrivée
 const RD_MAGIC = 'FEUILLET-LECTURE-1\n';
 const RD_NAME = 'Feuillet - copie pour le telephone.feuillet';
 const isPhone = () => Math.min(screen.width || innerWidth, screen.height || innerHeight) < 600;
@@ -3586,7 +3586,7 @@ const b64u = {
 const blobB64 = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(b); });
 async function syKey(raw) { return crypto.subtle.importKey('raw', b64u.dec(raw).slice().buffer, 'AES-GCM', false, ['encrypt', 'decrypt']); }
 async function syEnc(key, data) { // data : Blob, ArrayBuffer ou texte → Blob (iv + données chiffrées)
-  const buf = data instanceof Blob ? await data.arrayBuffer() : typeof data === 'string' ? new TextEncoder().encode(data) : data;
+  const buf = data instanceof Blob ? await data.arrayBuffer() : typeof data === 'string' ? new TextEncoder().encode(data).slice().buffer : data;
   const iv = crypto.getRandomValues(new Uint8Array(12));
   return new Blob([iv, await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, buf)]);
 }
@@ -3725,20 +3725,26 @@ function syncPull(force) {
     };
     let mb = await raw('m');
     try { const t = new TextDecoder().decode(mb.slice(0, 40)); if (t.startsWith('{"parts":')) mb = await raw('m', JSON.parse(new TextDecoder().decode(mb)).parts); } catch (e) { }
+    const jsonOf = buf => { // texte d'une page ; si des octets parasites traînent après la fin, on les ignore
+      const t = new TextDecoder().decode(buf);
+      try { return JSON.parse(t); } catch (e) { const k = t.lastIndexOf('}'); if (k > 0) { try { return JSON.parse(t.slice(0, k + 1)); } catch (x) { } } const z = new Error('json'); z.why = 'texte'; throw z; }
+    };
+    const why = {}, note = e => { const w = e && e.why ? e.why : e && e.name === 'OperationError' ? 'chiffre' : e && e.name === 'TypeError' ? 'reseau' : (e && e.name) || 'autre'; why[w] = (why[w] || 0) + 1; };
+    const get = async (path, n) => { try { return await raw(path, n); } catch (e) { if (e && e.status) throw e; return raw(path, n); } }; // une 2e tentative si le réseau a lâché
     let man; try { man = JSON.parse(new TextDecoder().decode(await syDec(key, mb))); } catch (e) { const x = new Error('code'); x.code = 1; throw x; }
     const P2 = man.parts || {}; let bad = 0;
     const had = L.pages || {}; if (L.date === man.date && !force) return false;
     let changed = false;
     for (const id of man.assets || []) {
       if (await RDB.get('assets', id)) continue;
-      let buf; try { buf = await syDec(key, await raw('a/' + id, P2['a/' + id])); } catch (e) { if (e && e.status) throw e; bad++; continue; }
+      let buf; try { buf = await syDec(key, await get('a/' + id, P2['a/' + id])); } catch (e) { if (e && e.status) throw e; bad++; note(e); continue; }
       await RDB.put('assets', { id, blob: new Blob([buf]), t: Date.now() }); changed = true;
       const e = imgCache.get(id); if (e && !e.ready) imgCache.delete(id);
     }
     const now = {};
     for (const [id, hh] of Object.entries(man.pages || {})) {
       if (had[id] === hh && await RDB.get('pages', id)) { now[id] = hh; continue; }
-      let pg; try { pg = JSON.parse(new TextDecoder().decode(await syDec(key, await raw('p/' + id, P2['p/' + id])))); } catch (e) { if (e && e.status) throw e; bad++; continue; }
+      let pg; try { pg = jsonOf(await syDec(key, await get('p/' + id, P2['p/' + id]))); } catch (e) { if (e && e.status) throw e; bad++; note(e); continue; }
       await RDB.put('pages', pg); now[id] = hh; changed = true;
     }
     // ce qui a été supprimé sur l'iPad disparaît aussi du téléphone
@@ -3749,7 +3755,7 @@ function syncPull(force) {
     for (const a of await RDB.all('assets')) if (!keepA.has(a.id)) await RDB.del('assets', a.id);
     for (const nb of man.notebooks) await RDB.put('notebooks', nb);
     await RDB.put('meta', { id: 'info', date: man.date, n: man.notebooks.length, at: Date.now(), auto: true });
-    L.date = bad ? 0 : man.date; L.pages = now; L.ok = Date.now(); L.err = bad ? bad + ' élément(s) n’ont pas pu être lus : touche « Mettre à jour maintenant » pour réessayer.' : ''; await RDB.put('meta', L);
+    L.date = bad ? 0 : man.date; L.pages = now; L.ok = Date.now(); L.err = bad ? bad + ' élément(s) n’ont pas pu être lus : touche « Mettre à jour maintenant » pour réessayer. [' + Object.entries(why).map(([k, v]) => k + ' ' + v).join(', ') + ']' : ''; await RDB.put('meta', L);
     return changed || true;
   })().then(async ch => { if (ch) await syRefreshReader(); return ch; }, async e => {
     console.warn('réception', e);
