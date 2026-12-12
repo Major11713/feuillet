@@ -560,10 +560,17 @@ function savePrefs() { clearTimeout(prefT); prefT = setTimeout(() => DB.put('met
 /* ---------- Sauvegarde des pages (à chaque trait) ---------- */
 const dirty = new Set(); let saveT = 0;
 function pageRecord(pg) { return { id: pg.id, nb: pg.nb, h: pg.h || PH, bg: pg.bg, paper: pg.paper, bgA: pg.bgA || null, items: pg.items, bm: !!pg.bm, sp: pg.sp || 1, lock: !!pg.lock, trace: pg.trace || null, tour: pg.tour || null }; }
+// poids d'une page (nombre de valeurs dans ses traits) : une très grosse page est longue à réécrire
+function pageWeight(pg) {
+  if (pg._wi === pg.items) return pg._w;
+  let w = 0; for (const it of pg.items || []) w += 8 + (it.p ? it.p.length : 0);
+  pg._wi = pg.items; return (pg._w = w);
+}
 function markDirty(pg) {
   pg.v = (pg.v || 0) + 1; dirty.add(pg);
   if (S.nb) { S.nb.updated = Date.now(); dirty.add(S.nb); }
-  clearTimeout(saveT); saveT = setTimeout(autoSave, 250);
+  // page normale : enregistrée tout de suite ; très grosse page : quand elle fait une petite pause (et toujours en quittant l'appli)
+  clearTimeout(saveT); saveT = setTimeout(autoSave, pageWeight(pg) > 4e5 ? 2500 : 250);
 }
 // enregistrement automatique : jamais au milieu d'un trait (sur une page très remplie, ça ferait un petit à-coup sous le stylet)
 function autoSave() { if (typeof G !== 'undefined' && G && G.mode === 'draw') { clearTimeout(saveT); saveT = setTimeout(autoSave, 200); return; } flushSaves(); }
@@ -3058,6 +3065,9 @@ function settingsDialog() {
         h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' } },
           h('button', { class: 'btn', onclick: () => { closeAllModals(); phoneDialog(); } }, h('span', { html: icon('phone') }), 'Envoyer vers mon téléphone'),
           h('button', { class: 'btn', onclick: () => { closeAllModals(); syncDialog(); } }, 'Mise à jour automatique'))),
+      h('div', null, h('div', { class: 'lbl' }, 'Diagnostic'),
+        h('p', { class: 'note' }, 'Voir quelles pages sont les plus lourdes (si l’appli rame).'),
+        h('button', { class: 'btn', style: { marginTop: '10px' }, onclick: () => { closeAllModals(); diagDialog(); } }, 'Ce qui prend de la place')),
       h('div', null, h('div', { class: 'lbl' }, 'Carnet tuto'),
         h('p', { class: 'note' }, 'Le carnet « Ce que Feuillet sait faire » explique chaque outil avec un guide. Si tu l’as supprimé ou modifié, remets-le tout neuf sur l’accueil.'),
         h('button', { class: 'btn primary', style: { marginTop: '10px' }, onclick: async () => {
@@ -3224,7 +3234,7 @@ async function exportPdf(nb) {
    Sur le téléphone : « Ouvrir la copie de la tablette » range ce fichier dans une base à part (RDB),
    et un lecteur permet de feuilleter et d'agrandir les pages. Rien ne peut y être modifié,
    et les vrais carnets (base « feuillet ») ne sont jamais touchés. */
-const APP_V = 27; // affiché dans la fenêtre de synchro, pour vérifier que la mise à jour est bien arrivée
+const APP_V = 28; // affiché dans la fenêtre de synchro, pour vérifier que la mise à jour est bien arrivée
 const RD_MAGIC = 'FEUILLET-LECTURE-1\n';
 const RD_NAME = 'Feuillet - copie pour le telephone.feuillet';
 const isPhone = () => Math.min(screen.width || innerWidth, screen.height || innerHeight) < 600;
@@ -3648,7 +3658,17 @@ async function phoneSet() {
 }
 
 /* ----- Côté iPad : envoyer ----- */
-async function syLoad() { try { const r = await DB.get('meta', 'sync'); SY.cfg = r && r.cfg && r.cfg.token ? r : null; } catch (e) { SY.cfg = null; } }
+SY.dp = {}; SY.lastIn = 0; let syDpT = 0;
+const syDpSave = () => { clearTimeout(syDpT); syDpT = setTimeout(() => { if (SY.cfg) DB.put('meta', { id: 'syncDirty', p: SY.dp }).catch(() => {}); }, 1200); };
+function syMark(pid) { if (!SY.cfg || SY.cfg.role !== 'send') return; SY.dp[pid] = Date.now(); syDpSave(); }
+addEventListener('pointerdown', () => { SY.lastIn = performance.now(); }, true);
+addEventListener('pointermove', () => { SY.lastIn = performance.now(); }, true);
+// attendre qu'elle ne touche plus l'écran depuis 4 secondes (la synchro ne doit jamais la gêner)
+async function syIdle() {
+  await new Promise(r => setTimeout(r, 0));
+  while ((typeof G !== 'undefined' && G) || performance.now() - SY.lastIn < 4000) await new Promise(r => setTimeout(r, 800));
+}
+async function syLoad() { try { const r = await DB.get('meta', 'sync'); SY.cfg = r && r.cfg && r.cfg.token ? r : null; const d = await DB.get('meta', 'syncDirty'); SY.dp = (d && d.p) || {}; } catch (e) { SY.cfg = null; } }
 async function sySave() { if (SY.cfg) await DB.put('meta', SY.cfg); }
 function syncSoon(ms = 25000) {
   if (!SY.cfg || SY.cfg.role !== 'send') return;
@@ -3657,7 +3677,7 @@ function syncSoon(ms = 25000) {
 async function syncPush(force) {
   const C = SY.cfg; if (!C || C.role !== 'send' || SY.busy) return;
   if (!navigator.onLine) { SY.status = 'wait'; syUI(); return; }
-  if (typeof G !== 'undefined' && G && G.mode === 'draw') return syncSoon(4000); // jamais au milieu d'un trait
+  if ((typeof G !== 'undefined' && G) || performance.now() - SY.lastIn < 4000) return syncSoon(5000); // jamais pendant qu'elle dessine
   SY.busy = true; SY.dirty = false; SY.status = 'run'; SY.err = ''; syUI();
   try {
     const cfg = C.cfg, key = await syKey(cfg.key), st = C.state || (C.state = { done: {} });
@@ -3713,7 +3733,32 @@ async function syncPush(force) {
       } catch (e) { if (e.status !== 404 && e.status !== 409) throw e; }
       st.mig = 2;
     }
-    const { nbs, pages, used } = await phoneSet();
+    // Envoi léger : on ne relit que les pages modifiées depuis le dernier envoi (relire une très grosse page fige l'iPad)
+    const nbAll = await DB.all('notebooks'), byId = new Map(nbAll.map(x => [x.id, x]));
+    const unused = nb => nb.tuto && !(nb.updated - nb.created > 120000);
+    const skip = nb => unused(nb) || (nb.title === 'Album photo' && nb.parent && byId.get(nb.parent) && unused(byId.get(nb.parent)) && !(nb.updated - nb.created > 120000));
+    const nbs = nbAll.filter(nb => !skip(nb));
+    if (!st.pa) st.pa = {}; // images utilisées par chaque page, notées quand la page a été lue
+    const snap = { ...SY.dp }, hp = {}, used = new Set(), toRead = []; let unknown = false;
+    for (const nb of nbs) {
+      if (nb.cover && nb.cover.a) used.add(nb.cover.a);
+      for (const pid of nb.pages || []) {
+        const d = st.done['p/' + pid];
+        if (d && !snap[pid]) { hp[pid] = d; if (st.pa[pid]) st.pa[pid].forEach(x => used.add(x)); else unknown = true; }
+        else toRead.push(pid);
+      }
+    }
+    if (unknown) for (const k in st.done) if (k.startsWith('a/') && st.done[k] === 1) used.add(k.slice(2)); // pages jamais relues : on garde les images déjà en ligne
+    const pagesRead = [];
+    for (const pid of toRead) {
+      await syIdle(); SY.status = 'run'; SY.prog = 'lecture'; syUI();
+      // très grosse page ouverte en ce moment : envoyée quand elle la quittera (sinon chaque pause la ferait relire)
+      const cp = !$('#editor').hidden && curPage();
+      if (cp && cp.id === pid && pageWeight(cp) > 4e5) { delete snap[pid]; if (st.done['p/' + pid]) hp[pid] = st.done['p/' + pid]; SY.dirty = true; continue; }
+      const pg = await DB.get('pages', pid); if (!pg) continue;
+      const a = []; if (pg.bgA) a.push(pg.bgA); for (const it of pg.items || []) if (it.t === 'img' && it.a) a.push(it.a);
+      st.pa[pid] = [...new Set(a)]; st.pa[pid].forEach(x => used.add(x)); pagesRead.push(pg);
+    }
     let n = 0, tooBig = 0;
     const todoA = [...used].filter(id => !st.done['a/' + id]);
     for (const id of todoA) { // les images ne changent jamais : envoyées une seule fois
@@ -3724,14 +3769,19 @@ async function syncPush(force) {
       try { await add('a/' + id, enc, 1, 'images'); }
       catch (e) { if (e.status === 422 || e.status === 413) { st.done['a/' + id] = 'x'; tooBig++; } else throw e; }
     }
-    const hp = {}; n = 0;
-    for (const pg of pages) {
-      const hh = await syHash(JSON.stringify(pg)); hp[pg.id] = hh;
-      if (st.done['p/' + pg.id] === hh) continue;
-      SY.prog = `page ${++n}`; syUI();
-      await add('p/' + pg.id, await syEnc(key, JSON.stringify(pg)), hh, 'pages');
+    n = 0;
+    for (let pg of pagesRead) {
+      await syIdle();
+      const pid = pg.id, txt = JSON.stringify(pg); pg = null;
+      const hh = txt.length < 2e6 ? await syHash(txt) : 'v' + Date.now().toString(36) + (++n); // grosse page : pas d'empreinte (trop long), on l'envoie
+      hp[pid] = hh;
+      if (st.done['p/' + pid] === hh) continue;
+      SY.prog = `page ${n || 1}`; syUI();
+      await add('p/' + pid, await syEnc(key, txt), hh, 'pages');
     }
     await commit('carnets');
+    for (const pid in snap) if (SY.dp[pid] === snap[pid]) delete SY.dp[pid]; // pages envoyées : plus à relire
+    syDpSave();
     const assetsMeta = [...used].filter(id => st.done['a/' + id] === 1);
     const parts = {}; for (const id of assetsMeta) if (st.parts['a/' + id]) parts['a/' + id] = st.parts['a/' + id];
     for (const id in hp) if (st.parts['p/' + id]) parts['p/' + id] = st.parts['p/' + id];
@@ -3899,7 +3949,7 @@ function syncDialog() {
           if (r.permissions && !r.permissions.push) { bz.done(); return toast('La clé n’a pas le droit d’écrire dans ce dépôt.', 5000); }
         } catch (e) { bz.done(); return toast(syMsg(e), 6000); }
         bz.done();
-        SY.cfg = { id: 'sync', role: 'send', cfg, state: null, last: 0 }; await sySave();
+        SY.cfg = { id: 'sync', role: 'send', cfg, state: null, last: 0 }; await sySave(); SY.dp = {};
         draw(); syncPush(true);
       } }, 'Activer'));
     if (phone) b.append(linkBox, sendBox); else b.append(sendBox, linkBox);
@@ -3907,9 +3957,50 @@ function syncDialog() {
   draw();
 }
 
+/* ---------- Diagnostic : ce qui prend de la place ---------- */
+const fmtMo = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(n / 1e3)) + ' Ko';
+const fmtN = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' M' : n >= 1e4 ? Math.round(n / 1e3) + ' k' : String(Math.round(n));
+async function diagDialog() {
+  const b = busy('Analyse des carnets…');
+  const rows = []; let total = 0, est = null, k = 0;
+  try {
+    await flushSaves();
+    est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate().catch(() => null) : null;
+    const nbs = await DB.all('notebooks'), nPages = nbs.reduce((a, nb) => a + (nb.pages || []).length, 0);
+    for (const nb of nbs) for (let i = 0; i < (nb.pages || []).length; i++) {
+      b.set(`Analyse des carnets… (${++k} / ${nPages} pages)`); await new Promise(r => setTimeout(r, 0));
+      const pg = await DB.get('pages', nb.pages[i]); if (!pg) continue;
+      const by = {}; let size = 0;
+      for (const it of pg.items || []) {
+        const t = it.t === 's' ? 'traits' : it.t === 'h' ? 'surligneur' : it.t === 'br' ? 'frises' : it.t === 'img' ? (it.fill ? 'pot de peinture' : 'images') : it.t === 'txt' ? 'textes' : it.t === 'tape' ? 'masking tape' : it.t === 'link' ? 'liens' : String(it.t);
+        const z = JSON.stringify(it).length; size += z;
+        const o = by[t] || (by[t] = { n: 0, z: 0, pts: 0 }); o.n++; o.z += z; if (it.p) o.pts += it.p.length / 3;
+      }
+      const rest = JSON.stringify({ ...pg, items: [] }).length; size += rest;
+      rows.push({ nb: nb.title || 'Sans titre', i: i + 1, size, by, rest, n: (pg.items || []).length }); total += size;
+    }
+  } catch (e) { console.error(e); b.done(); return toast('L’analyse n’a pas pu se faire', 3000); }
+  b.done();
+  rows.sort((a, b2) => b2.size - a.size);
+  const top = rows.slice(0, 6).map(r => {
+    const parts = Object.entries(r.by).sort((a, b2) => b2[1].z - a[1].z).slice(0, 4).map(([t, o]) => `${t} : ${fmtN(o.n)}` + (o.pts ? ` (${fmtN(o.pts)} points)` : '') + ` · ${fmtMo(o.z)}`);
+    if (r.rest > 2e5) parts.push('réglages de la page : ' + fmtMo(r.rest));
+    return h('div', { class: 'ph-step' }, h('h3', null, `${r.nb} · page ${r.i} — ${fmtMo(r.size)}`), h('p', { class: 'note' }, parts.join(' — ') || 'page vide'));
+  });
+  modal({
+    title: 'Ce qui prend de la place',
+    body: [
+      h('p', null, (est && est.usage ? `Feuillet utilise ${fmtMo(est.usage)} sur l’iPad. ` : '') + `Les pages (sans les photos) font ${fmtMo(total)} en tout.`),
+      h('p', { class: 'note' }, 'Les pages les plus lourdes (une page normale fait moins de 1 Mo) :'),
+      ...top,
+      h('p', { class: 'note' }, 'Fais une capture de cet écran et envoie-la à Major : rien n’est modifié ici.'),
+    ],
+  });
+}
+
 /* ---------- Quitter l'appli = retour à l'accueil ---------- */
 function onHide() {
-  flushSaves().then(() => { if (SY.cfg && SY.cfg.role === 'send' && SY.dirty) syncPush(); }).catch(() => {});
+  flushSaves().then(() => { if (SY.cfg) DB.put('meta', { id: 'syncDirty', p: SY.dp }).catch(() => {}); if (SY.cfg && SY.cfg.role === 'send' && SY.dirty) syncPush(); }).catch(() => {});
   if (P.goHome && !S.pickerOpen && !$('#editor').hidden) { clearSel(true); closeAllModals(); closeEditor(); }
   if (P.goHome && !S.pickerOpen && $('#reader') && !$('#reader').hidden) { closeAllModals(); closeReader(); }
 }
@@ -3951,8 +4042,8 @@ async function resetTutorial(keep) {
 (async function start() {
   await DB.open(); await RDB.open('feuillet-lecture'); await loadPrefs(); await syLoad();
   { const put = DB.put, del = DB.del; // toute modification des vrais carnets relance l'envoi automatique (s'il est activé)
-    DB.put = function (st, o) { if (this === DB && st !== 'meta') syncSoon(); return put.call(this, st, o); };
-    DB.del = function (st, id) { if (this === DB && st !== 'meta') syncSoon(); return del.call(this, st, id); }; }
+    DB.put = function (st, o) { if (this === DB && st !== 'meta') { if (st === 'pages' && o && o.id) syMark(o.id); syncSoon(); } return put.call(this, st, o); };
+    DB.del = function (st, id) { if (this === DB && st !== 'meta') { if (st === 'pages') syMark(id); syncSoon(); } return del.call(this, st, id); }; }
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { }
   initEditor(); initMosaicDrag();
   $('#btnNew').onclick = () => newNotebookDialog(); $('#btnPdf').onclick = importPdf; $('#btnSettings').onclick = settingsDialog; $('#btnPhone').onclick = () => phoneDialog();
