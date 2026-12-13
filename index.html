@@ -2434,7 +2434,7 @@ function selBar() {
   const allDeco = its.every(i => i.L === 'd');
   bar.append(B(allDeco ? 'Mettre dans l’écriture' : 'Mettre dans le décor', 'layers', () => setLayer(!allDeco)));
   if (!(one && one.t === 'link')) bar.append(B('Lien', 'link', linkSel));
-  bar.append(B('Autocollant', 'sticker', selToSticker), B('Composition', 'template', saveCompo), B('Supprimer', 'trash', deleteSel));
+  bar.append(B('Image', 'share', () => { const its2 = S.sel.items.slice(); exportImageDialog(its2, 'Exporter la sélection en image'); }), B('Autocollant', 'sticker', selToSticker), B('Composition', 'template', saveCompo), B('Supprimer', 'trash', deleteSel));
   return bar;
 }
 function sizeMenu(anchor, it) {
@@ -3022,7 +3022,7 @@ function pageMenu() {
       act(pg.trace ? 'Papier calque : régler ou retirer' : 'Papier calque (image à repasser)', 'layers', () => traceDialog(pg)),
       act('Dupliquer la page', 'copy', () => duplicatePage(S.idx)),
       S.clip && act('Coller', 'paste', pasteClip),
-      act('Enregistrer la page en image', 'share', async () => { const c = thumbCanvas(pg, 2000); await shareBlob(await canvasToBlob(c), (S.nb.title || 'page') + '-p' + (S.idx + 1) + '.png'); }),
+      act('Exporter en image (pour Canva)', 'share', () => exportImageDialog()),
       act('Réglages', 'palette', settingsDialog),
       act('Supprimer la page', 'trash', () => deletePage(S.idx), 'danger')),
   });
@@ -3234,7 +3234,7 @@ async function exportPdf(nb) {
    Sur le téléphone : « Ouvrir la copie de la tablette » range ce fichier dans une base à part (RDB),
    et un lecteur permet de feuilleter et d'agrandir les pages. Rien ne peut y être modifié,
    et les vrais carnets (base « feuillet ») ne sont jamais touchés. */
-const APP_V = 28; // affiché dans la fenêtre de synchro, pour vérifier que la mise à jour est bien arrivée
+const APP_V = 29; // affiché dans la fenêtre de synchro, pour vérifier que la mise à jour est bien arrivée
 const RD_MAGIC = 'FEUILLET-LECTURE-1\n';
 const RD_NAME = 'Feuillet - copie pour le telephone.feuillet';
 const isPhone = () => Math.min(screen.width || innerWidth, screen.height || innerHeight) < 600;
@@ -3996,6 +3996,53 @@ async function diagDialog() {
       h('p', { class: 'note' }, 'Fais une capture de cet écran et envoie-la à Major : rien n’est modifié ici.'),
     ],
   });
+}
+
+/* ---------- Exporter en image (pour Canva) ----------
+   Fond transparent et dessin recadré : on ne voit que ses traits, qu'elle pose dans Canva comme un autocollant. */
+function exportImageDialog(itemsIn, title) {
+  const pg = curPage(); if (!pg) return;
+  const sel = !!itemsIn, items = (itemsIn || pg.items).filter(i => i.t !== 'link');
+  const o = { bg: false, crop: true }, nb = S.nb;
+  const name = () => (nb && nb.title ? nb.title : 'Feuillet').replace(/[\\/:*?"<>|]+/g, ' ').trim() + ' - p' + (S.idx + 1) + (sel ? ' - selection' : '') + (o.bg ? '' : ' - transparent') + '.png';
+  let blob = null, url = null, tok = 0;
+  const img = h('img', { alt: 'Aperçu', style: { maxWidth: '100%', maxHeight: '38vh', display: 'block', margin: '0 auto' } });
+  const box = h('div', { style: { borderRadius: '12px', padding: '10px', background: 'repeating-conic-gradient(#ece7de 0 25%,#fff 0 50%) 0 0/18px 18px', minHeight: '120px', display: 'grid', placeItems: 'center' } }, img);
+  const info = h('p', { class: 'note', style: { textAlign: 'center' } }, 'Préparation…');
+  const save = h('button', { class: 'btn primary', disabled: true, onclick: () => { if (blob) shareBlob(blob, name()); } }, h('span', { html: icon('share') }), 'Enregistrer l’image');
+  const seg = (opts, key) => { const el = h('div', { class: 'seg' }); const draw = () => { el.innerHTML = ''; for (const [v, label] of opts) el.append(h('button', { 'aria-pressed': o[key] === v, onclick: () => { o[key] = v; draw(); render(); } }, label)); }; draw(); return el; };
+  const render = async () => {
+    const t = ++tok; save.disabled = true; info.textContent = 'Préparation…';
+    try {
+      const ids = []; if (o.bg && pg.bg === 'img' && pg.bgA) ids.push(pg.bgA); for (const it of items) if (it.t === 'img' && it.a) ids.push(it.a);
+      await Promise.all(ids.map(id => getImg(id).p));
+      let R = { x: 0, y: 0, x2: PW, y2: H(pg) };
+      if (o.crop) {
+        if (!items.length) { info.textContent = 'Il n’y a rien de dessiné sur cette page.'; img.removeAttribute('src'); return; }
+        const b = unionBounds(items), m = 10; R = { x: Math.max(0, b.x - m), y: Math.max(0, b.y - m), x2: Math.min(PW, b.x2 + m), y2: Math.min(H(pg), b.y2 + m) };
+      }
+      const w = Math.max(1, R.x2 - R.x), hh = Math.max(1, R.y2 - R.y);
+      let k = clamp(3200 / Math.max(w, hh), 1, 8); if (w * hh * k * k > 14e6) k = Math.sqrt(14e6 / (w * hh)); // très net, sans dépasser ce que l'iPad accepte
+      const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(hh * k);
+      const g = c.getContext('2d'); g.setTransform(k, 0, 0, k, -R.x * k, -R.y * k);
+      if (o.bg) { g.fillStyle = pg.paper || '#ffffff'; g.fillRect(R.x, R.y, w, hh); drawBg(g, pg); }
+      renderItems(g, items);
+      const bl = await canvasToBlob(c); c.width = c.height = 0;
+      if (t !== tok) return;
+      blob = bl; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(bl); img.src = url;
+      info.textContent = `${Math.round(w * k)} × ${Math.round(hh * k)} pixels` + (o.bg ? '' : ' · fond transparent'); save.disabled = false;
+    } catch (e) { console.error(e); if (t === tok) info.textContent = 'L’image n’a pas pu être préparée.'; }
+  };
+  modal({
+    title: title || 'Exporter en image',
+    body: [box, info,
+      h('div', null, h('div', { class: 'lbl' }, 'Fond'), seg([[false, 'Transparent (pour Canva)'], [true, 'Avec le papier']], 'bg')),
+      sel ? null : h('div', null, h('div', { class: 'lbl' }, 'Cadrage'), seg([[true, 'Juste le dessin'], [false, 'Toute la page']], 'crop')),
+      h('p', { class: 'note' }, 'Touche « Enregistrer l’image », puis « Enregistrer l’image » pour la mettre dans Photos (ou choisis directement Canva). Dans Canva : « Importer » → choisis l’image, puis pose-la où tu veux dans ton design.')].filter(Boolean),
+    foot: [save],
+    onClose: () => { tok++; if (url) URL.revokeObjectURL(url); },
+  });
+  render();
 }
 
 /* ---------- Quitter l'appli = retour à l'accueil ---------- */
