@@ -3022,7 +3022,7 @@ function pageMenu() {
       act(pg.trace ? 'Papier calque : régler ou retirer' : 'Papier calque (image à repasser)', 'layers', () => traceDialog(pg)),
       act('Dupliquer la page', 'copy', () => duplicatePage(S.idx)),
       S.clip && act('Coller', 'paste', pasteClip),
-      act('Exporter en image (pour Canva)', 'share', () => exportImageDialog()),
+      act('Exporter en image ou en morceaux (pour Canva)', 'share', () => exportImageDialog()),
       act('Réglages', 'palette', settingsDialog),
       act('Supprimer la page', 'trash', () => deletePage(S.idx), 'danger')),
   });
@@ -3234,7 +3234,7 @@ async function exportPdf(nb) {
    Sur le téléphone : « Ouvrir la copie de la tablette » range ce fichier dans une base à part (RDB),
    et un lecteur permet de feuilleter et d'agrandir les pages. Rien ne peut y être modifié,
    et les vrais carnets (base « feuillet ») ne sont jamais touchés. */
-const APP_V = 29; // affiché dans la fenêtre de synchro, pour vérifier que la mise à jour est bien arrivée
+const APP_V = 30; // affiché dans la fenêtre de synchro, pour vérifier que la mise à jour est bien arrivée
 const RD_MAGIC = 'FEUILLET-LECTURE-1\n';
 const RD_NAME = 'Feuillet - copie pour le telephone.feuillet';
 const isPhone = () => Math.min(screen.width || innerWidth, screen.height || innerHeight) < 600;
@@ -3998,47 +3998,116 @@ async function diagDialog() {
   });
 }
 
+// Regroupe les éléments proches (les lettres d'une phrase, les traits d'un dessin) en « morceaux » séparés.
+// gap : 0,6 = plus de morceaux, 1 = normal, 1,7 = moins de morceaux.
+function splitPieces(items, gap) {
+  const its = items.filter(i => i.t !== 'link'); if (!its.length) return [];
+  const hs = its.filter(i => i.t === 's').map(i => { const b = bounds(i); return b.y2 - b.y; }).sort((a, b) => a - b);
+  const hmed = hs.length ? hs[hs.length >> 1] : 20, m = clamp(hmed * 0.6, 5, 30) * gap; // écart toléré autour de chaque élément
+  const B = its.map(i => { const b = bounds(i); return { x: b.x - m, y: b.y - m, x2: b.x2 + m, y2: b.y2 + m }; });
+  const par = its.map((_, i) => i), find = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+  const ord = its.map((_, i) => i).sort((a, b) => B[a].x - B[b].x);
+  for (let a = 0; a < ord.length; a++) { // balayage de gauche à droite : on ne compare que ce qui peut se toucher
+    const i = ord[a];
+    for (let c = a + 1; c < ord.length; c++) {
+      const j = ord[c]; if (B[j].x > B[i].x2) break;
+      if (B[j].y <= B[i].y2 && B[j].y2 >= B[i].y) par[find(i)] = find(j);
+    }
+  }
+  // une image posée sur une autre, ou un trait qui chevauche un groupe déjà fusionné : on recommence jusqu'à stabilité
+  let groups, changed = true, guard = 0;
+  while (changed && guard++ < 6) {
+    const map = new Map(); its.forEach((it, i) => { const r = find(i); if (!map.has(r)) map.set(r, []); map.get(r).push(i); });
+    groups = [...map.values()].map(ix => ({ ix, b: ix.reduce((b, i) => ({ x: Math.min(b.x, B[i].x), y: Math.min(b.y, B[i].y), x2: Math.max(b.x2, B[i].x2), y2: Math.max(b.y2, B[i].y2) }), { x: 1e9, y: 1e9, x2: -1e9, y2: -1e9 }) }));
+    changed = false;
+    for (let a = 0; a < groups.length; a++) for (let c = a + 1; c < groups.length; c++) {
+      const p = groups[a].b, q = groups[c].b;
+      if (q.x <= p.x2 && q.x2 >= p.x && q.y <= p.y2 && q.y2 >= p.y && find(groups[a].ix[0]) !== find(groups[c].ix[0])) { par[find(groups[a].ix[0])] = find(groups[c].ix[0]); changed = true; }
+    }
+  }
+  return groups.map(g => { const list = g.ix.map(i => its[i]); return { items: list, b: unionBounds(list) }; })
+    .sort((p, q) => (Math.abs(p.b.y - q.b.y) > 30 ? p.b.y - q.b.y : p.b.x - q.b.x)); // de haut en bas, puis de gauche à droite
+}
+async function shareFiles(blobs, names) {
+  const files = blobs.map((b, i) => new File([b], names[i], { type: 'image/png' }));
+  try {
+    if (navigator.canShare && navigator.canShare({ files })) { S.pickerOpen = true; await navigator.share({ files }); setTimeout(() => (S.pickerOpen = false), 1500); return; }
+  } catch (e) { setTimeout(() => (S.pickerOpen = false), 1500); if (e.name === 'AbortError') return; }
+  for (let i = 0; i < blobs.length; i++) { try { const a = h('a', { href: URL.createObjectURL(blobs[i]), download: names[i] }); document.body.append(a); a.click(); a.remove(); await new Promise(r => setTimeout(r, 250)); } catch (e) { } }
+  toast(inFrame ? 'Dans cet aperçu, l’enregistrement de fichiers peut être bloqué. Il fonctionne dans la version installée.' : blobs.length + ' images prêtes', 4200);
+}
 /* ---------- Exporter en image (pour Canva) ----------
-   Fond transparent et dessin recadré : on ne voit que ses traits, qu'elle pose dans Canva comme un autocollant. */
+   Fond transparent et dessin recadré : on ne voit que ses traits, qu'elle pose dans Canva comme un autocollant.
+   « En morceaux » : une image par phrase ou par dessin, pour les placer séparément dans Canva (sans le Calque magique). */
 function exportImageDialog(itemsIn, title) {
   const pg = curPage(); if (!pg) return;
   const sel = !!itemsIn, items = (itemsIn || pg.items).filter(i => i.t !== 'link');
-  const o = { bg: false, crop: true }, nb = S.nb;
-  const name = () => (nb && nb.title ? nb.title : 'Feuillet').replace(/[\\/:*?"<>|]+/g, ' ').trim() + ' - p' + (S.idx + 1) + (sel ? ' - selection' : '') + (o.bg ? '' : ' - transparent') + '.png';
-  let blob = null, url = null, tok = 0;
+  const o = { bg: false, crop: true, split: false, gap: 1 }, nb = S.nb;
+  const base = () => (nb && nb.title ? nb.title : 'Feuillet').replace(/[\\/:*?"<>|]+/g, ' ').trim() + ' - p' + (S.idx + 1);
+  const name = () => base() + (sel ? ' - selection' : '') + (o.bg ? '' : ' - transparent') + '.png';
+  let out = [], url = null, tok = 0;
   const img = h('img', { alt: 'Aperçu', style: { maxWidth: '100%', maxHeight: '38vh', display: 'block', margin: '0 auto' } });
-  const box = h('div', { style: { borderRadius: '12px', padding: '10px', background: 'repeating-conic-gradient(#ece7de 0 25%,#fff 0 50%) 0 0/18px 18px', minHeight: '120px', display: 'grid', placeItems: 'center' } }, img);
+  const box = h('div', { style: { flexShrink: '0', borderRadius: '12px', padding: '10px', background: 'repeating-conic-gradient(#ece7de 0 25%,#fff 0 50%) 0 0/18px 18px', minHeight: '120px', display: 'grid', placeItems: 'center' } }, img);
   const info = h('p', { class: 'note', style: { textAlign: 'center' } }, 'Préparation…');
-  const save = h('button', { class: 'btn primary', disabled: true, onclick: () => { if (blob) shareBlob(blob, name()); } }, h('span', { html: icon('share') }), 'Enregistrer l’image');
+  const saveLbl = h('span', null, 'Enregistrer l’image');
+  const save = h('button', { class: 'btn primary', disabled: true, onclick: () => { if (!out.length) return; if (out.length === 1 && !o.split) shareBlob(out[0], name()); else shareFiles(out, out.map((_, i) => base() + ' - morceau ' + String(i + 1).padStart(2, '0') + '.png')); } }, h('span', { html: icon('share') }), saveLbl);
   const seg = (opts, key) => { const el = h('div', { class: 'seg' }); const draw = () => { el.innerHTML = ''; for (const [v, label] of opts) el.append(h('button', { 'aria-pressed': o[key] === v, onclick: () => { o[key] = v; draw(); render(); } }, label)); }; draw(); return el; };
+  const cropBox = sel ? null : h('div', null, h('div', { class: 'lbl' }, 'Cadrage'), seg([[true, 'Juste le dessin'], [false, 'Toute la page']], 'crop'));
+  const gapBox = h('div', { hidden: true }, h('div', { class: 'lbl' }, 'Regroupement'), seg([[0.75, 'Plus de morceaux'], [1, 'Normal'], [1.6, 'Moins de morceaux']], 'gap'),
+    h('p', { class: 'note' }, 'Chaque cadre rose deviendra une image. Si deux phrases sont dans le même cadre, choisis « Plus de morceaux » ; si une phrase est coupée en deux, choisis « Moins de morceaux ».'));
+  const piece = (list, R, k) => { // dessine une zone (R) avec ces éléments, k points par unité
+    const w = Math.max(1, R.x2 - R.x), hh = Math.max(1, R.y2 - R.y);
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(hh * k));
+    const g = c.getContext('2d'); g.setTransform(k, 0, 0, k, -R.x * k, -R.y * k);
+    if (o.bg) { g.fillStyle = pg.paper || '#ffffff'; g.fillRect(R.x, R.y, w, hh); drawBg(g, pg); }
+    renderItems(g, list); return c;
+  };
   const render = async () => {
-    const t = ++tok; save.disabled = true; info.textContent = 'Préparation…';
+    const t = ++tok; save.disabled = true; info.textContent = 'Préparation…'; out = [];
+    if (cropBox) cropBox.hidden = o.split; gapBox.hidden = !o.split;
     try {
       const ids = []; if (o.bg && pg.bg === 'img' && pg.bgA) ids.push(pg.bgA); for (const it of items) if (it.t === 'img' && it.a) ids.push(it.a);
       await Promise.all(ids.map(id => getImg(id).p));
-      let R = { x: 0, y: 0, x2: PW, y2: H(pg) };
-      if (o.crop) {
-        if (!items.length) { info.textContent = 'Il n’y a rien de dessiné sur cette page.'; img.removeAttribute('src'); return; }
-        const b = unionBounds(items), m = 10; R = { x: Math.max(0, b.x - m), y: Math.max(0, b.y - m), x2: Math.min(PW, b.x2 + m), y2: Math.min(H(pg), b.y2 + m) };
+      if (!items.length) { info.textContent = 'Il n’y a rien de dessiné ici.'; img.removeAttribute('src'); return; }
+      let blobs = [], prev;
+      if (o.split) {
+        const ps = splitPieces(items, o.gap), pad = 6;
+        const rects = ps.map(p => ({ x: Math.max(0, p.b.x - pad), y: Math.max(0, p.b.y - pad), x2: Math.min(PW, p.b.x2 + pad), y2: Math.min(H(pg), p.b.y2 + pad) }));
+        const maxA = Math.max(...rects.map(R => (R.x2 - R.x) * (R.y2 - R.y)));
+        const k = Math.min(4, Math.sqrt(12e6 / Math.max(1, maxA))); // même finesse pour tous : les tailles restent justes entre elles
+        for (let i = 0; i < ps.length; i++) {
+          info.textContent = `Préparation… (${i + 1} / ${ps.length})`;
+          const c = piece(ps[i].items, rects[i], k); blobs.push(await canvasToBlob(c)); c.width = c.height = 0;
+          if (t !== tok) return;
+        }
+        // aperçu : la page entière avec un cadre numéroté autour de chaque morceau
+        const all = unionBounds(items), R = { x: Math.max(0, all.x - 14), y: Math.max(0, all.y - 14), x2: Math.min(PW, all.x2 + 14), y2: Math.min(H(pg), all.y2 + 14) };
+        const kp = Math.min(1.6, 1400 / Math.max(R.x2 - R.x, R.y2 - R.y)), c = piece(items, R, kp), g = c.getContext('2d');
+        g.lineWidth = 2 / kp; g.strokeStyle = '#d0587a'; g.fillStyle = '#d0587a'; g.font = `700 ${14 / kp}px system-ui,sans-serif`;
+        rects.forEach((r, i) => { g.strokeRect(r.x, r.y, r.x2 - r.x, r.y2 - r.y); const label = String(i + 1); const tw = g.measureText(label).width + 8 / kp; g.fillRect(r.x, r.y - 18 / kp, tw, 18 / kp); g.fillStyle = '#fff'; g.fillText(label, r.x + 4 / kp, r.y - 4 / kp); g.fillStyle = '#d0587a'; });
+        prev = await canvasToBlob(c); c.width = c.height = 0;
+        info.textContent = `${ps.length} morceau${ps.length > 1 ? 'x' : ''}` + (o.bg ? '' : ' · fond transparent');
+        saveLbl.textContent = ps.length > 1 ? `Enregistrer les ${ps.length} images` : 'Enregistrer l’image';
+      } else {
+        let R = { x: 0, y: 0, x2: PW, y2: H(pg) };
+        if (o.crop || sel) { const b = unionBounds(items), m = 10; R = { x: Math.max(0, b.x - m), y: Math.max(0, b.y - m), x2: Math.min(PW, b.x2 + m), y2: Math.min(H(pg), b.y2 + m) }; }
+        const w = Math.max(1, R.x2 - R.x), hh = Math.max(1, R.y2 - R.y);
+        let k = clamp(3200 / Math.max(w, hh), 1, 8); if (w * hh * k * k > 14e6) k = Math.sqrt(14e6 / (w * hh)); // très net, sans dépasser ce que l'iPad accepte
+        const c = piece(items, R, k); blobs = [await canvasToBlob(c)]; prev = blobs[0];
+        info.textContent = `${c.width} × ${c.height} pixels` + (o.bg ? '' : ' · fond transparent'); c.width = c.height = 0;
+        saveLbl.textContent = 'Enregistrer l’image';
       }
-      const w = Math.max(1, R.x2 - R.x), hh = Math.max(1, R.y2 - R.y);
-      let k = clamp(3200 / Math.max(w, hh), 1, 8); if (w * hh * k * k > 14e6) k = Math.sqrt(14e6 / (w * hh)); // très net, sans dépasser ce que l'iPad accepte
-      const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(hh * k);
-      const g = c.getContext('2d'); g.setTransform(k, 0, 0, k, -R.x * k, -R.y * k);
-      if (o.bg) { g.fillStyle = pg.paper || '#ffffff'; g.fillRect(R.x, R.y, w, hh); drawBg(g, pg); }
-      renderItems(g, items);
-      const bl = await canvasToBlob(c); c.width = c.height = 0;
       if (t !== tok) return;
-      blob = bl; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(bl); img.src = url;
-      info.textContent = `${Math.round(w * k)} × ${Math.round(hh * k)} pixels` + (o.bg ? '' : ' · fond transparent'); save.disabled = false;
+      out = blobs; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(prev); img.src = url; save.disabled = false;
     } catch (e) { console.error(e); if (t === tok) info.textContent = 'L’image n’a pas pu être préparée.'; }
   };
   modal({
     title: title || 'Exporter en image',
     body: [box, info,
+      h('div', null, h('div', { class: 'lbl' }, 'Découpage'), seg([[false, 'Une seule image'], [true, 'En morceaux']], 'split')), gapBox,
       h('div', null, h('div', { class: 'lbl' }, 'Fond'), seg([[false, 'Transparent (pour Canva)'], [true, 'Avec le papier']], 'bg')),
-      sel ? null : h('div', null, h('div', { class: 'lbl' }, 'Cadrage'), seg([[true, 'Juste le dessin'], [false, 'Toute la page']], 'crop')),
-      h('p', { class: 'note' }, 'Touche « Enregistrer l’image », puis « Enregistrer l’image » pour la mettre dans Photos (ou choisis directement Canva). Dans Canva : « Importer » → choisis l’image, puis pose-la où tu veux dans ton design.')].filter(Boolean),
+      cropBox,
+      h('p', { class: 'note' }, 'Touche « Enregistrer », puis « Enregistrer les images » pour les mettre dans Photos (ou choisis directement Canva). Dans Canva : « Importer » → choisis les images, puis place chaque morceau où tu veux. Pas besoin du Calque magique : ton écriture reste exactement la tienne.')].filter(Boolean),
     foot: [save],
     onClose: () => { tok++; if (url) URL.revokeObjectURL(url); },
   });
